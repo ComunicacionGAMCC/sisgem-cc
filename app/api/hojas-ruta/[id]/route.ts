@@ -25,7 +25,7 @@ function errorResponse(error: unknown, fallback: string) {
   if (error instanceof AccessDeniedError) return NextResponse.json({ error: error.message }, { status: error.status });
   if (error instanceof HojaRutaAccessError) return NextResponse.json({ error: error.message }, { status: 403 });
   const message = error instanceof Error ? error.message : fallback;
-  const known = /no existe|otra unidad|asignada|cerrada|archiv|finaliz|reabr|destino|fecha|activa/i.test(message);
+  const known = /no existe|otra unidad|asignada|cerrada|archiv|finaliz|reabr|destino|fecha|activa|recepci|estado actual/i.test(message);
   if (!known) console.error(fallback, error);
   return NextResponse.json({ error: known ? message : fallback }, { status: known ? 409 : 500 });
 }

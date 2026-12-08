@@ -232,3 +232,68 @@
   .routeHandoffs em { grid-column: 2; justify-self: start; }
   .formSuccess { margin: 14px 18px 0; }
 }
+
+/* Bandejas y expediente: jerarquía visual de trabajo, sin afectar la hoja impresa. */
+@media screen {
+  .internalShell .routeWorkflow .routeInboxTabs { gap: 0; border-bottom: 1px solid #dce4df; margin: 0 0 24px; }
+  .internalShell .routeWorkflow .routeInboxTabs > button { min-height: 76px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; box-shadow: none; padding: 14px 18px; color: #63756a; transform: none; }
+  .internalShell .routeWorkflow .routeInboxTabs > button.selected { color: #234e37; border-bottom-color: #315c43; background: #f0f5f1; }
+  .routeWorkflow .routeInboxTabs > button.selected small { color: #63756a; }
+  .routeWorkflow .routeInboxTabs > button > b, .routeWorkflow .routeInboxTabs > button.selected > b { background: #e6ede8; color: #355840; font-weight: 600; }
+  .routeWorkflow .routeTabIcon, .routeWorkflow .routeInboxTabs > button.selected .routeTabIcon { background: transparent; color: #53765e; width: 30px; }
+  .internalShell .routeWorkflow .routeSearchBar { box-shadow: none; border-radius: 10px; min-height: 48px; }
+  .routeListToolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin: 18px 0; }
+  .routeListToolbar > p { color: #334f3e; font-size: 12px; font-weight: 600; }
+  .routeListToolbar > p span { color: #7a867e; font-weight: 400; }
+  .routeListToolbar > div { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+  .routeListToolbar label { display: grid; gap: 4px; color: #778279; font-size: 10px; }
+  .routeListToolbar select, .routeListToolbar button, .routePagination button { min-height: 36px; border: 1px solid #d9e2dc; border-radius: 8px; padding: 7px 10px; background: white; color: #395441; font-size: 12px; }
+  .internalShell .routeWorkflow .routeInboxPanel { border: 1px solid #dfe6e1; border-radius: 14px; box-shadow: none; }
+  .internalShell .routeWorkflow .routeInboxRow { grid-template-columns: 28px minmax(180px, 1.5fr) minmax(130px, .8fr) minmax(115px, .65fr) auto; padding: 22px 20px; gap: 18px; background: white; }
+  .internalShell .routeWorkflow .routeInboxRow:hover { background: #f8faf8; }
+  .routeWorkflow .routeStateGlyph { width: 28px; height: 32px; border-radius: 0; background: transparent; color: #87978c; }
+  .routeWorkflow .routeInboxIdentity > div > b { color: #728277; font-size: 10px; font-weight: 500; letter-spacing: .04em; }
+  .internalShell .routeWorkflow .routeInboxIdentity > strong { color: #233c2c; line-height: 1.5; font-size: 13px; overflow-wrap: anywhere; }
+  .internalShell .routeWorkflow .routeInboxUnit strong { font-weight: 500; font-size: 11px; line-height: 1.5; }
+  .routeWorkflow .routeInboxStatus > span { font-weight: 600; font-size: 10px; }
+  .routeWorkflow .routeRowAction { background: #fff; border: 1px solid #d8e2db; box-shadow: none; border-radius: 8px; color: #365841; font-size: 11px; min-height: 36px; }
+  .routePagination { display: flex; justify-content: flex-end; align-items: center; gap: 18px; padding: 18px 0; color: #6d7b72; font-size: 12px; }
+  .routeWorkflow button:disabled { opacity: .45; cursor: not-allowed; }
+  .routeWorkflow :is(button, select, input, summary):focus-visible { outline: 2px solid #477859; outline-offset: 3px; }
+  .routeWorkflow .routeEmpty { display: grid; justify-items: center; gap: 10px; padding: 55px 20px; color: #7c8f81; }
+  .routeWorkflow .routeEmpty h3 { color: #36513e; font-weight: 500; }
+  .routeWorkflow .routeEmpty button { padding: 10px 18px; border: 1px solid #d0ded4; border-radius: 8px; background: #fff; }
+  .routeWorkflow .routeDetail { background: #f6f8f6; border-radius: 18px; }
+  .routeWorkflow .routeDetailHeader { background: #fff; color: #253e2e; border-bottom: 1px solid #e1e7e2; }
+  .routeWorkflow .routeDetailHeader span { color: #7c8b80; font-weight: 500; }
+  .routeWorkflow .routeDetailHeader h2 { font-weight: 600; font-size: 21px; line-height: 1.4; }
+  .routeWorkflow .routeDetailHeader p { color: #77857b; font-size: 12px; }
+  .routeWorkflow .routeDetailHeaderActions > button { color: #41654c; background: #f3f6f3; border: 1px solid #dce5de !important; }
+  .routeWorkflow .routeSection, .routeWorkflow .routeActions { border-radius: 12px; box-shadow: none; }
+  .routeWorkflow .routeActions fieldset { display: grid; gap: 16px; border: 0; padding: 0; margin: 0; min-width: 0; }
+  .routeWorkflow .routeActions fieldset:disabled { opacity: .6; }
+  .routeHistoryDisclosure summary { display: flex; justify-content: space-between; gap: 12px; align-items: center; color: #31523c; font-size: 14px; cursor: pointer; }
+  .routeHistoryDisclosure summary::before { content: '+'; color: #7a8a7d; }
+  .routeHistoryDisclosure[open] summary::before { content: '−'; }
+  .routeHistoryDisclosure summary span { margin-left: auto; font-size: 11px; color: #8a968c; }
+  .routeHistoryDisclosure[open] summary { margin-bottom: 24px; }
+}
+@media screen and (max-width: 1100px) {
+  .internalShell .routeWorkflow .routeInboxRow { grid-template-columns: 28px minmax(0, 1fr) 140px auto; }
+  .routeWorkflow .routeInboxUnit { display: none; }
+  .routeListToolbar { align-items: flex-start; flex-direction: column; }
+}
+@media screen and (max-width: 640px) {
+  .internalShell .routeWorkflow .routeInboxTabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .internalShell .routeWorkflow .routeInboxTabs > button { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 12px 4px; min-height: 60px; }
+  .routeWorkflow .routeInboxTabs small, .routeWorkflow .routeTabIcon { display: none; }
+  .internalShell .routeWorkflow .routeInboxTabs strong { font-size: 11px; }
+  .internalShell .routeWorkflow .routeInboxRow { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 18px 16px; }
+  .routeWorkflow .routeStateGlyph { display: none; }
+  .internalShell .routeWorkflow .routeInboxStatus { display: flex; grid-column: 1; grid-row: 2; align-items: start; }
+  .routeWorkflow .routeRowAction { grid-column: 2; grid-row: 1 / 3; }
+  .routeWorkflow .routeDetailHeader { padding: 20px; flex-direction: column; }
+  .routeWorkflow .routeDetailHeaderActions { width: 100%; justify-content: space-between; }
+  .routeWorkflow .routeSummary { padding: 18px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .routeWorkflow .routeDetailGrid { padding: 16px; }
+}

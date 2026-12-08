@@ -58,7 +58,7 @@ export async function POST(
     if (error instanceof AccessDeniedError) return NextResponse.json({ error: error.message }, { status: error.status });
     if (error instanceof HojaRutaAccessError) return NextResponse.json({ error: error.message }, { status: 403 });
     const message = error instanceof Error ? error.message : "No se pudo guardar el documento.";
-    const known = /no existe|otra unidad|archivado/i.test(message);
+    const known = /no existe|otra unidad|archivado|recepci|estado actual/i.test(message);
     if (!known) console.error("No se pudo guardar el adjunto", error);
     return NextResponse.json({ error: known ? message : "No se pudo guardar el documento." }, { status: known ? 409 : 500 });
   }

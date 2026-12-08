@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, ilike, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import { getMunicipalYear } from "../lib/municipal-date";
+import { assertRouteTransition, routeDeadlineLabel, validRouteDeadline } from "../lib/route-workflow";
 import { getDb } from "./index";
 import {
   auditoria,
@@ -64,12 +65,7 @@ function tonoEstado(estado: keyof typeof estadoEtiquetas, prioridad: string) {
 }
 
 function textoVencimiento(fechaLimite: Date | null, estado: keyof typeof estadoEtiquetas) {
-  if (estado === "finalizado") return "Trámite finalizado";
-  if (!fechaLimite) return "Sin fecha límite";
-  const dias = Math.ceil((fechaLimite.getTime() - Date.now()) / 86_400_000);
-  if (dias < 0) return `Vencido hace ${Math.abs(dias)} día${Math.abs(dias) === 1 ? "" : "s"}`;
-  if (dias === 0) return "Vence hoy";
-  return `${dias} día${dias === 1 ? "" : "s"} restante${dias === 1 ? "" : "s"}`;
+  return routeDeadlineLabel(fechaLimite, estado);
 }
 
 export async function listarHojasDeRuta({
@@ -449,6 +445,7 @@ export async function gestionarHojaRuta(
   unidadIds: string[] | null,
 ) {
   const hoja = await verificarAccesoHojaRuta(hojaRutaId, unidadIds, true);
+  assertRouteTransition(hoja.state, action.type);
   const closedStates = new Set(["finalizado", "archivado"]);
   if (closedStates.has(hoja.state) && action.type !== "archive" && action.type !== "reopen") {
     throw new Error("La hoja de ruta está cerrada. Debes reabrirla antes de modificarla.");
@@ -474,6 +471,10 @@ export async function gestionarHojaRuta(
     .limit(1);
 
   const estadosPosterioresARecepcion = new Set(["recibido", "en_proceso", "observado"]);
+
+  if (!["receive", "archive", "reopen"].includes(action.type) && derivacionAbierta?.state === "pendiente") {
+    throw new Error("Confirma la recepción antes de gestionar la hoja de ruta.");
+  }
 
   function exigirRecepcionPrevia(operacion: "derivar" | "finalizar") {
     if (hoja.state === "derivado" || derivacionAbierta?.state === "pendiente") {
@@ -554,6 +555,7 @@ export async function gestionarHojaRuta(
       eventDetail = action.detail.trim();
       eventPublic = action.public;
     } else if (action.type === "deadline") {
+      if (!validRouteDeadline(action.dueAt)) throw new Error("La fecha límite no es válida.");
       const dueAt = new Date(`${action.dueAt}T23:59:59-04:00`);
       if (Number.isNaN(dueAt.getTime())) throw new Error("La fecha límite no es válida.");
       await tx.update(hojasDeRuta).set({ fechaLimite: dueAt, updatedAt: new Date() })
@@ -623,7 +625,7 @@ export async function guardarAdjuntoHojaRuta(input: {
   unitIds: string[] | null;
 }) {
   const hoja = await verificarAccesoHojaRuta(input.hojaRutaId, input.unitIds, true);
-  if (hoja.state === "archivado") throw new Error("No se pueden agregar documentos a un expediente archivado.");
+  assertRouteTransition(hoja.state, "act");
   const db = getDb();
   const attachmentPublic = hoja.type !== "comunicacion_interna" && input.public;
   const tx = db;
