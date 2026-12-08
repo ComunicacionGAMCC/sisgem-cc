@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import {
   addMunicipalDays,
   capitalizeDateLabel,
@@ -22,6 +23,10 @@ type AgendaAccessContext = {
     scopeLabel: string | null;
   }>;
 };
+
+const subscribeToClient = () => () => {};
+const getPrintHost = () => document.body;
+const getServerPrintHost = () => null;
 
 export type AgendaActivity = {
   id: string;
@@ -104,6 +109,7 @@ function useAgendaActivities(from: string, to = from) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const [loadedRange, setLoadedRange] = useState("");
 
   useEffect(() => {
     const accessToken = access.session?.access_token;
@@ -128,14 +134,17 @@ function useAgendaActivities(from: string, to = from) {
         setItems([]);
         setDelegatePositions([]);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoadedRange(`${from}/${to}`);
+          setLoading(false);
+        }
       }
     };
     void load();
     return () => controller.abort();
   }, [access.context, access.session?.access_token, from, refresh, to]);
 
-  return { items, delegatePositions, loading, error, reload: () => setRefresh((value) => value + 1) };
+  return { items, delegatePositions, loading: loading || loadedRange !== `${from}/${to}`, error, reload: () => setRefresh((value) => value + 1) };
 }
 
 function ActivityTime({ item }: { item: AgendaActivity }) {
@@ -183,6 +192,8 @@ export function AgendaModule({ today }: { today: Date | null }) {
   const [actionActivityId, setActionActivityId] = useState("");
   const [message, setMessage] = useState("");
   const [messageIsError, setMessageIsError] = useState(false);
+  const [expandedActivityId, setExpandedActivityId] = useState("");
+  const printHost = useSyncExternalStore(subscribeToClient, getPrintHost, getServerPrintHost);
   const activeDate = selectedDate || (today ? getMunicipalIsoDate(today) : "");
   const canManage = canManageCabinetAgenda(access.context);
   const canDecideAttendance = canDecideCabinetAgendaAttendance(access.context);
@@ -208,6 +219,7 @@ export function AgendaModule({ today }: { today: Date | null }) {
   const selectedLabel = selected
     ? capitalizeDateLabel(formatMunicipalDate(selected, { weekday: "long", day: "numeric", month: "long", year: "numeric" }))
     : "Selecciona una fecha";
+  const sortedItems = useMemo(() => [...items].sort((a, b) => a.startTime.localeCompare(b.startTime) || a.title.localeCompare(b.title, "es")), [items]);
 
   function moveWeek(days: number) {
     if (!selected) return;
@@ -246,6 +258,7 @@ export function AgendaModule({ today }: { today: Date | null }) {
   }
 
   function reloadAgenda() {
+    setExpandedActivityId("");
     reload();
     reloadWeek();
   }
@@ -392,10 +405,13 @@ export function AgendaModule({ today }: { today: Date | null }) {
   }
 
   return (
-    <section className="moduleView">
+    <section className="moduleView agendaModule">
       <div className="moduleTitle">
-        <div><span className="moduleEyebrow">PROGRAMACIÓN</span><h2>Calendario de actividades</h2><p>El alcalde, Secretaría General y el chofer coordinador gestionan las actividades, confirman asistencia y designan representantes.</p></div>
-        {canManage ? <button className="primaryAction" onClick={openNewActivity}><UiIcon name="plus" size={17} />Nueva actividad</button> : null}
+        <div><span className="moduleEyebrow">PROGRAMACIÓN</span><h2>Calendario de actividades</h2><p>Actividades y representación institucional del día.</p></div>
+        <div className="agendaHeaderActions">
+          <button type="button" className="agendaPrintButton" onClick={() => window.print()} disabled={!activeDate || loading || !!error || !printHost} title="Imprimir el día seleccionado en tamaño carta"><UiIcon name="document" size={17} />Imprimir</button>
+          {canManage ? <button className="primaryAction" onClick={openNewActivity}><UiIcon name="plus" size={17} />Nueva actividad</button> : null}
+        </div>
       </div>
       <div className="agendaDateToolbar">
         <label>Ir a una fecha<input type="date" value={activeDate} onChange={(event) => setSelectedDate(event.target.value)} /></label>
@@ -418,24 +434,37 @@ export function AgendaModule({ today }: { today: Date | null }) {
         {loading && <p className="agendaState">Cargando actividades…</p>}
         {!loading && error && <p className="agendaState error">{error}</p>}
         {!loading && !error && !items.length && <p className="agendaState">No hay actividades agendadas para esta fecha.</p>}
-        {!loading && !error && items.map((item) => (
+        {!loading && !error && sortedItems.map((item) => (
           <article className={`dayEvent ${item.status}`} key={item.id}>
             <ActivityTime item={item} />
             <i className={item.status === "tentativa" ? "orange" : item.status === "cancelada" ? "neutral" : "green"} />
             <div className="agendaEventDetails"><strong>{item.title}</strong><span>{item.place || "Lugar por confirmar"}{item.description ? ` · ${item.description}` : ""}</span><span className={`agendaAttendance ${item.attendance}`}>{attendanceLabel(item)}{item.delegateUnitName ? ` · ${item.delegateUnitName}` : ""}</span>{item.decisionByName ? <small>Decisión registrada por {item.decisionByName}</small> : null}</div>
             <div className="agendaEventControl">
               <span className={`agendaStatus ${item.status}`}>{statusLabels[item.status]}</span>
-              {(canManage || canDecideAttendance) && <div className="agendaEventActions" aria-label={`Acciones para ${item.title}`}>
+              {(canManage || canDecideAttendance) && <button type="button" className="agendaManageButton" aria-expanded={expandedActivityId === item.id} aria-controls={`agenda-actions-${item.id}`} onClick={() => setExpandedActivityId(expandedActivityId === item.id ? "" : item.id)} disabled={!!actionActivityId}>Gestionar <UiIcon name="chevron" size={14} /></button>}
+            </div>
+              {(canManage || canDecideAttendance) && expandedActivityId === item.id && <div id={`agenda-actions-${item.id}`} className="agendaActionDrawer" role="group" aria-label={`Acciones para ${item.title}`}>
+                <div className="agendaActionGroup"><small>ASISTENCIA Y ACTIVIDAD</small><div className="agendaEventActions">
                 {canDecideAttendance && item.status !== "cancelada" && item.attendance !== "alcalde" ? <button type="button" className="confirm" onClick={() => void decideAttendance(item, "alcalde")} disabled={actionActivityId === item.id}>Confirmar alcalde</button> : null}
                 {canDecideAttendance && item.status !== "cancelada" ? <button type="button" className="delegate" onClick={() => setDelegateActivity(item)} disabled={actionActivityId === item.id}>Designar representante</button> : null}
                 {canManage ? <button type="button" onClick={() => openEditActivity(item)} disabled={actionActivityId === item.id}>Editar</button> : null}
+                </div></div>
+                {canManage && <div className="agendaActionGroup agendaDestructiveActions"><small>OTRAS ACCIONES</small><div className="agendaEventActions">
                 {canManage && item.status !== "cancelada" ? <button type="button" className="cancel" onClick={() => void changeActivityStatus(item, "cancelada")} disabled={actionActivityId === item.id}>Cancelar</button> : null}
                 {canManage ? <button type="button" className="delete" onClick={() => void removeActivity(item)} disabled={actionActivityId === item.id}>Eliminar</button> : null}
+                </div></div>}
               </div>}
-            </div>
           </article>
         ))}
       </section>
+
+      {printHost && createPortal(
+        <section className="agendaPrintSheet" aria-label="Agenda diaria para impresión">
+          <header className="agendaPrintHeader"><div><span>GOBIERNO AUTÓNOMO MUNICIPAL</span><h1>Cuatro Cañadas</h1><p>SIGEM · Agenda institucional</p></div><strong>AGENDA<br />DEL DÍA</strong></header>
+          <div className="agendaPrintDate"><h2>{selectedLabel}</h2><p>{sortedItems.length} actividad{sortedItems.length === 1 ? "" : "es"} · Horario de Bolivia</p></div>
+          {loading || error ? <p>La agenda no está disponible para imprimir. Espera a que termine de cargar o inténtalo nuevamente.</p> : sortedItems.length ? <table><thead><tr><th scope="col">Horario</th><th scope="col">Actividad y lugar</th><th scope="col">Estado y asistencia</th></tr></thead><tbody>{sortedItems.map((item) => <tr key={item.id} className={item.status === "cancelada" ? "isCancelled" : undefined}><td><ActivityTime item={item} /></td><td><strong>{item.title}</strong><p>{item.place || "Lugar por confirmar"}</p>{item.description && <p className="agendaPrintDescription">{item.description}</p>}</td><td><b>{statusLabels[item.status]}</b><p>{item.status === "cancelada" ? "Sin asistencia prevista" : attendanceLabel(item)}</p>{item.status !== "cancelada" && item.delegateUnitName && <p>{item.delegateUnitName}</p>}</td></tr>)}</tbody></table> : <p className="agendaPrintEmpty">No hay actividades agendadas para esta fecha.</p>}
+          <footer>Gobierno Autónomo Municipal de Cuatro Cañadas · Coordinación institucional<br />Programación sujeta a cambios. Las actividades canceladas se muestran como referencia.</footer>
+        </section>, printHost)}
 
       {showForm && canManage && (
         <div className="modalBackdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeForm(); }}>

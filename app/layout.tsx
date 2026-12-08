@@ -12,6 +12,7 @@ import "./hojas-ruta.css";
 import "./internal-premium.css";
 import "./citizen-medical-premium.css";
 import "./access-directory.css";
+import "./agenda.css";
 
 const baseMetadata: Metadata = {
   title: "Municipio Digital | Cuatro Cañadas",
