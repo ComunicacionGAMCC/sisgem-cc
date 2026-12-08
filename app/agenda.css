@@ -34,28 +34,33 @@
   body:has(> .agendaPrintSheet) { background: white !important; margin: 0 !important; padding: 0 !important; }
   body > .agendaPrintSheet { display: block !important; visibility: visible !important; page: agendaDaily; color: #182c23; background: white; font: 10pt/1.5 Arial, Helvetica, sans-serif; }
   .agendaPrintSheet * { visibility: visible !important; }
-  .agendaPrintHeader { display: flex; justify-content: space-between; align-items: center; gap: 20px; border-bottom: 3px solid #264e37; padding-bottom: 16px; }
-  .agendaPrintHeader span { font-size: 8pt; letter-spacing: .12em; }
-  .agendaPrintHeader h1 { font-size: 26pt; font-weight: 700; margin: 2px 0; letter-spacing: -.03em; }
-  .agendaPrintHeader p { color: #526359; font-size: 10pt; }
-  .agendaPrintHeader > strong { text-align: right; letter-spacing: .13em; font-size: 12pt; }
-  .agendaPrintDate { padding: 20px 0; }
-  .agendaPrintDate h2 { font-size: 15pt; font-weight: 700; }
-  .agendaPrintDate p { margin-top: 4px; color: #526359; font-size: 9pt; }
+
+  .agendaPrintHeader { display: flex; justify-content: space-between; align-items: center; gap: 20mm; padding: 0 0 9mm; border-bottom: .3mm solid #b3a379; }
+  .agendaOfficialLogo { position: relative; width: 80mm; height: 26mm; overflow: hidden; flex-shrink: 0; }
+  .agendaOfficialLogo img { position: absolute; width: 80mm; max-width: none; height: auto; top: -22mm; left: 0; }
+  .agendaCityLogo { width: 44mm; height: auto; object-fit: contain; }
+  .agendaPrintDate { padding: 11mm 0 10mm; }
+  .agendaPrintDate > span { font-size: 7pt; font-weight: 600; letter-spacing: .22em; color: #7b786b; }
+  .agendaPrintDate h1 { font: normal 30pt/1.2 Georgia, "Times New Roman", serif; letter-spacing: -.04em; color: #1c3b30; margin: 3mm 0; }
+  .agendaPrintDate p { color: #68716b; font-size: 10pt; }
   .agendaPrintSheet table { width: 100%; border-collapse: collapse; table-layout: fixed; }
   .agendaPrintSheet thead { display: table-header-group; }
-  .agendaPrintSheet th { text-align: left; border-top: 1px solid #63766a; border-bottom: 1px solid #63766a; padding: 10px 8px; font-size: 8pt; text-transform: uppercase; letter-spacing: .06em; }
-  .agendaPrintSheet th:first-child { width: 18%; }
-  .agendaPrintSheet th:last-child { width: 28%; }
-  .agendaPrintSheet td { vertical-align: top; padding: 14px 8px; border-bottom: 1px solid #d8dfda; overflow-wrap: anywhere; }
-  .agendaPrintSheet td:first-child { font-size: 9pt; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .agendaPrintSheet td strong { font-size: 11pt; }
-  .agendaPrintSheet td p { margin-top: 5px; }
-  .agendaPrintSheet td:last-child { font-size: 9pt; }
-  .agendaPrintDescription { white-space: pre-wrap; color: #536158; font-size: 9pt; }
+  .agendaPrintSheet th { text-align: left; border-bottom: .25mm solid #c8ceca; padding: 0 0 3mm; color: #7b827d; font-size: 7pt; font-weight: 500; text-transform: uppercase; letter-spacing: .16em; }
+  .agendaPrintSheet th:first-child { width: 27mm; }
+  .agendaPrintSheet td { vertical-align: top; padding: 7mm 0; border-bottom: .2mm solid #e2e5e2; overflow-wrap: anywhere; }
+  .agendaPrintSheet td:first-child { padding-right: 5mm; font-variant-numeric: tabular-nums; }
+  .agendaPrintSheet td time { font: normal 17pt/1.25 Georgia, "Times New Roman", serif; color: #294b3c; }
+  .agendaPrintSheet td small { display: block; margin-top: 2mm; color: #7b827d; font-size: 8pt; }
+  .agendaPrintSheet td strong { display: block; font-size: 11pt; font-weight: 600; line-height: 1.5; }
+  .agendaPrintPlace { margin-top: 2mm; color: #59675e; font-size: 9pt; }
+  .agendaPrintDescription { margin-top: 1.5mm; white-space: pre-wrap; color: #737b75; font-size: 8pt; line-height: 1.5; }
+  .agendaPrintMeta { display: flex; flex-wrap: wrap; gap: 2mm 4mm; margin-top: 2.5mm; font-size: 7.5pt; color: #586a5e; }
+  .agendaPrintMeta:empty { display: none; }
+  .agendaPrintMeta span + span { border-left: .2mm solid #c8ceca; padding-left: 4mm; }
   .agendaPrintSheet tr { break-inside: avoid; }
-  .agendaPrintSheet .isCancelled { color: #656565; }
+  .agendaPrintSheet .isCancelled { color: #777; }
   .agendaPrintSheet .isCancelled td strong { text-decoration: line-through; }
-  .agendaPrintEmpty { border: 1px solid #d8dfda; padding: 28px; text-align: center; }
-  .agendaPrintSheet footer { margin-top: 24px; border-top: 1px solid #63766a; padding-top: 10px; color: #526359; font-size: 8pt; break-inside: avoid; }
+  .agendaPrintEmpty { padding: 12mm 0; color: #68716b; }
+  .agendaPrintSheet footer { display: flex; align-items: center; gap: 3mm; margin-top: 10mm; color: #8a8f89; font-size: 6.5pt; letter-spacing: .12em; break-inside: avoid; }
+  .agendaPrintSheet footer i { width: 6mm; border-top: .3mm solid #b3a379; }
 }

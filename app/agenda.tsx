@@ -460,10 +460,13 @@ export function AgendaModule({ today }: { today: Date | null }) {
 
       {printHost && createPortal(
         <section className="agendaPrintSheet" aria-label="Agenda diaria para impresión">
-          <header className="agendaPrintHeader"><div><span>GOBIERNO AUTÓNOMO MUNICIPAL</span><h1>Cuatro Cañadas</h1><p>SIGEM · Agenda institucional</p></div><strong>AGENDA<br />DEL DÍA</strong></header>
-          <div className="agendaPrintDate"><h2>{selectedLabel}</h2><p>{sortedItems.length} actividad{sortedItems.length === 1 ? "" : "es"} · Horario de Bolivia</p></div>
-          {loading || error ? <p>La agenda no está disponible para imprimir. Espera a que termine de cargar o inténtalo nuevamente.</p> : sortedItems.length ? <table><thead><tr><th scope="col">Horario</th><th scope="col">Actividad y lugar</th><th scope="col">Estado y asistencia</th></tr></thead><tbody>{sortedItems.map((item) => <tr key={item.id} className={item.status === "cancelada" ? "isCancelled" : undefined}><td><ActivityTime item={item} /></td><td><strong>{item.title}</strong><p>{item.place || "Lugar por confirmar"}</p>{item.description && <p className="agendaPrintDescription">{item.description}</p>}</td><td><b>{statusLabels[item.status]}</b><p>{item.status === "cancelada" ? "Sin asistencia prevista" : attendanceLabel(item)}</p>{item.status !== "cancelada" && item.delegateUnitName && <p>{item.delegateUnitName}</p>}</td></tr>)}</tbody></table> : <p className="agendaPrintEmpty">No hay actividades agendadas para esta fecha.</p>}
-          <footer>Gobierno Autónomo Municipal de Cuatro Cañadas · Coordinación institucional<br />Programación sujeta a cambios. Las actividades canceladas se muestran como referencia.</footer>
+          <header className="agendaPrintHeader">
+            <div className="agendaOfficialLogo"><img src="/escudo-gamcc.png" alt="Gobierno Autónomo Municipal de Cuatro Cañadas" /></div>
+            <img className="agendaCityLogo" src="/marca-cuatro-canadas.png" alt="Cuatro Cañadas · Capital Soyera de Bolivia" />
+          </header>
+          <div className="agendaPrintDate"><span>DESPACHO MUNICIPAL</span><h1>Agenda institucional</h1><p>{selectedLabel}</p></div>
+          {loading || error ? <p>La agenda no está disponible para imprimir. Espera a que termine de cargar o inténtalo nuevamente.</p> : sortedItems.length ? <table><thead><tr><th scope="col">Hora</th><th scope="col">Actividad</th></tr></thead><tbody>{sortedItems.map((item) => <tr key={item.id} className={item.status === "cancelada" ? "isCancelled" : undefined}><td><time>{item.startTime}</time>{item.endTime && <small>hasta {item.endTime}</small>}</td><td><strong>{item.title}</strong>{item.place && <p className="agendaPrintPlace">{item.place}</p>}{item.description && <p className="agendaPrintDescription">{item.description}</p>}<div className="agendaPrintMeta">{item.status !== "confirmada" && <span>{statusLabels[item.status]}</span>}{item.status !== "cancelada" && item.attendance !== "pendiente" && <span>{item.attendance === "alcalde" ? "Asiste el alcalde" : "Representante: " + (item.delegatePositionName || "Autoridad designada")}</span>}</div></td></tr>)}</tbody></table> : <p className="agendaPrintEmpty">Sin actividades programadas.</p>}
+          <footer>CUATRO CAÑADAS <i /> SANTA CRUZ · BOLIVIA</footer>
         </section>, printHost)}
 
       {showForm && canManage && (
