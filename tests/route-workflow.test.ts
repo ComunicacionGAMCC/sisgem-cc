@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assertRouteTransition, availableRouteActions, routeDeadlineLabel, validRouteDeadline } from "../lib/route-workflow";
+import { assertRouteTransition, availableRouteActions, routeBelongsInTray, routeDeadlineLabel, validRouteDeadline } from "../lib/route-workflow";
+
+test("a forwarded document remains consultable without becoming an assignment to the originating unit", () => {
+  for (const state of ["derivado", "recibido", "en_proceso", "observado", "finalizado", "archivado"]) {
+    const forwarded = { state, assignedToCurrentUnit: false };
+    assert.equal(routeBelongsInTray(forwarded, "historial"), true);
+    assert.equal(routeBelongsInTray(forwarded, "recibir"), false);
+    assert.equal(routeBelongsInTray(forwarded, "derivar"), false);
+  }
+  assert.equal(routeBelongsInTray({ state: "derivado", assignedToCurrentUnit: true }, "recibir"), true);
+  assert.equal(routeBelongsInTray({ state: "en_proceso", assignedToCurrentUnit: true }, "derivar"), true);
+  assert.equal(routeBelongsInTray({ state: "finalizado", assignedToCurrentUnit: true }, "derivar"), false);
+});
 
 test("a delivery must be received before any work or closure", () => {
   for (const action of ["derive", "act", "observe", "deadline", "close", "archive", "reopen"]) {

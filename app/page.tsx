@@ -1,12 +1,14 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { routeBelongsInTray } from "../lib/route-workflow";
 import { addMunicipalDays, capitalizeDateLabel, formatMunicipalDate, getMunicipalIsoDate, getMunicipalYear, parseMunicipalIsoDate } from "../lib/municipal-date";
 import { AccessGate, AccessManagement, AccessProvider, useAccess } from "./access";
 import { AgendaModule, AgendaSummary, canAccessCabinetAgenda } from "./agenda";
 import { MedicalBookingCard, MedicalModule } from "./medical";
 import { HumanResourcesModule } from "./recursos-humanos";
 import { ProcurementModule } from "./contrataciones";
+import { RouteCreateButton } from "./route-process";
 import { RouteCreateModal, RouteWorkflowPanel, type RouteFilter } from "./hojas-ruta";
 import { UiIcon, type UiIconName } from "./ui-icons";
 import { useMunicipalDate } from "./use-municipal-date";
@@ -42,6 +44,7 @@ type RouteItem = {
   sender: string;
   unit: string;
   unitCode?: string;
+  assignedToCurrentUnit?: boolean;
   status: string;
   state?: string;
   priority?: string;
@@ -189,8 +192,7 @@ function HomeContent() {
   const visibleRoutes = useMemo(() => {
     const query = routeSearch.trim().toLowerCase();
     return routeItems.filter((route) => {
-      const matchesFilter = routeFilter === "historial"
-        || (routeFilter === "recibir" ? route.state === "derivado" : ["recibido", "en_proceso", "observado"].includes(route.state ?? ""));
+      const matchesFilter = routeBelongsInTray(route, routeFilter);
       const matchesSearch = !query || `${route.code} ${route.title} ${route.sender}`.toLowerCase().includes(query);
       return matchesFilter && matchesSearch;
     });
@@ -386,7 +388,7 @@ type RouteAlert = { route: RouteItem; label: string; level: "overdue" | "today" 
 function getRouteAlerts(items: readonly RouteItem[], today: Date | null): RouteAlert[] {
   const todayKey = today ? today.toISOString().slice(0, 10) : getMunicipalIsoDate();
   return items
-    .filter((item) => item.status !== "Finalizado" && item.status !== "Archivado")
+    .filter((item) => item.assignedToCurrentUnit !== false && item.status !== "Finalizado" && item.status !== "Archivado")
     .map((route): RouteAlert | null => {
       const dueKey = route.dueAt ? getMunicipalIsoDate(new Date(route.dueAt)) : null;
       if (dueKey && dueKey < todayKey) return { route, label: "Plazo vencido", level: "overdue" };
@@ -432,8 +434,8 @@ function InternalPortal({ view, setView, openCitizen, openRouteModal, filter, se
   const greetingName = access.context?.profile.fullName.trim().split(/\s+/)[0] || "usuario";
   const initials = access.context?.profile.fullName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "US";
   const routeAlerts = getRouteAlerts(allRoutes, today);
-  const routesToReceive = allRoutes.filter((route) => route.state === "derivado").length;
-  const routesToDerive = allRoutes.filter((route) => ["recibido", "en_proceso", "observado"].includes(route.state ?? "")).length;
+  const routesToReceive = allRoutes.filter((route) => routeBelongsInTray(route, "recibir")).length;
+  const routesToDerive = allRoutes.filter((route) => routeBelongsInTray(route, "derivar")).length;
 
   function openRoute(route: RouteItem) {
     setSearch(route.code);
@@ -480,8 +482,9 @@ function SideButton({ active, icon, label, badge, onClick }: { active: boolean; 
 }
 
 function Dashboard({ setView, openRouteModal, items, userName, today, canAccessAgenda, canCreateRoutes, openRoute }: { setView: (view: InternalView) => void; openRouteModal: () => void; items: readonly RouteItem[]; userName: string; today: Date | null; canAccessAgenda: boolean; canCreateRoutes: boolean; openRoute: (route: RouteItem) => void }) {
-  const pendientes = items.filter((item) => item.status !== "Finalizado" && item.status !== "Archivado");
-  const finalizados = items.length - pendientes.length;
+  const assigned = items.filter((item) => item.assignedToCurrentUnit !== false);
+  const pendientes = assigned.filter((item) => item.status !== "Finalizado" && item.status !== "Archivado");
+  const finalizados = assigned.length - pendientes.length;
   const alertas = getRouteAlerts(items, today);
   const urgentes = pendientes.filter((item) => item.priority === "urgente").length;
   const dateLabel = today
@@ -491,8 +494,8 @@ function Dashboard({ setView, openRouteModal, items, userName, today, canAccessA
     ? formatMunicipalDate(today, { day: "numeric", month: "long" })
     : "fecha actual";
   return <>
-    <section className="welcomeRow"><div><p className="dateLine">{dateLabel}</p><h2>Hola, {userName}.</h2><p>{alertas.length ? <><strong>{alertas.length} {alertas.length === 1 ? "asunto prioritario" : "asuntos prioritarios"}</strong> requieren atención.</> : <>Tu bandeja prioritaria está al día.</>}</p></div>{canCreateRoutes ? <button className="primaryAction" onClick={openRouteModal}><UiIcon name="plus" size={17} />Nueva hoja de ruta</button> : null}</section>
-    <section className="statGrid" aria-label="Resumen del trabajo"><StatCard color="blue" icon="inbox" label="En bandeja" value={String(items.length)} note="Total asignado" /><StatCard color="orange" icon="alert" label="Prioridad urgente" value={String(urgentes)} note="Con plazo crítico" /><StatCard color="green" icon="check" label="Finalizadas" value={String(finalizados)} note="Procesos cerrados" /><StatCard color="violet" icon="clock" label="Pendientes" value={String(pendientes.length)} note="En gestión" /></section>
+    <section className="welcomeRow"><div><p className="dateLine">{dateLabel}</p><h2>Hola, {userName}.</h2><p>{alertas.length ? <><strong>{alertas.length} {alertas.length === 1 ? "asunto prioritario" : "asuntos prioritarios"}</strong> requieren atención.</> : <>Tu bandeja prioritaria está al día.</>}</p></div>{canCreateRoutes ? <RouteCreateButton onClick={openRouteModal} /> : null}</section>
+    <section className="statGrid" aria-label="Resumen del trabajo"><StatCard color="blue" icon="inbox" label="En bandeja" value={String(assigned.length)} note="Total asignado" /><StatCard color="orange" icon="alert" label="Prioridad urgente" value={String(urgentes)} note="Con plazo crítico" /><StatCard color="green" icon="check" label="Finalizadas" value={String(finalizados)} note="Procesos cerrados" /><StatCard color="violet" icon="clock" label="Pendientes" value={String(pendientes.length)} note="En gestión" /></section>
     <div className={`dashboardGrid ${canAccessAgenda ? "" : "single"}`}><section className="panel panelElevated"><PanelHeader icon="route" eyebrow="GESTIÓN DOCUMENTAL" title="Requieren tu atención" action="Ver bandeja" onClick={() => setView("hojas")} /><RouteList items={alertas.map((alert) => alert.route).slice(0, 3)} onOpen={openRoute} /></section>{canAccessAgenda ? <section className="panel agendaPanel panelElevated"><PanelHeader icon="calendar" eyebrow="AGENDA INSTITUCIONAL" title={`Hoy, ${shortDateLabel}`} action="Abrir" onClick={() => setView("agenda")} /><AgendaSummary today={today} onOpen={() => setView("agenda")} /></section> : null}</div>
   </>;
 }

@@ -1,8 +1,13 @@
+import { randomUUID } from "node:crypto";
+import { getRouteProcess, guardProcessClosure } from "./route-processes";
+import type { RoutePurpose } from "../lib/route-procurement";
 import { and, asc, desc, eq, ilike, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import { getMunicipalYear } from "../lib/municipal-date";
 import { assertRouteTransition, routeDeadlineLabel, validRouteDeadline } from "../lib/route-workflow";
 import { getDb } from "./index";
 import {
+  routeProcesses,
+  contrataciones,
   auditoria,
   derivaciones,
   eventosSeguimiento,
@@ -24,6 +29,11 @@ export type NuevaHojaRuta = {
   prioridad?: "baja" | "normal" | "alta" | "urgente";
   telefono?: string;
   email?: string;
+  purpose?: RoutePurpose;
+  requestingUnitId?: string;
+  parentRouteCode?: string;
+  procurementId?: string;
+  reference?: string;
 };
 
 export type ActorHojaRuta = {
@@ -82,7 +92,15 @@ export async function listarHojasDeRuta({
   const termino = buscar.trim();
 
   if (unidadIds && unidadIds.length === 0) return [];
-  if (unidadIds) condiciones.push(inArray(hojasDeRuta.unidadActualId, unidadIds));
+  if (unidadIds) condiciones.push(or(
+    inArray(hojasDeRuta.unidadActualId, unidadIds),
+    inArray(hojasDeRuta.id, db.select({ id: routeProcesses.routeId }).from(routeProcesses).where(inArray(routeProcesses.requestingUnitId, unidadIds))),
+    inArray(hojasDeRuta.id, db.select({ id: derivaciones.hojaRutaId })
+      .from(derivaciones).where(or(
+        inArray(derivaciones.unidadOrigenId, unidadIds),
+        inArray(derivaciones.unidadDestinoId, unidadIds),
+      ))),
+  ));
 
   if (termino) {
     condiciones.push(
@@ -111,6 +129,7 @@ export async function listarHojasDeRuta({
       sender: solicitantes.nombre,
       unit: unidades.nombre,
       unitCode: unidades.codigo,
+      currentUnitId: hojasDeRuta.unidadActualId,
       state: hojasDeRuta.estado,
       priority: hojasDeRuta.prioridad,
       dueAt: hojasDeRuta.fechaLimite,
@@ -125,6 +144,7 @@ export async function listarHojasDeRuta({
 
   return filas.map((fila) => ({
     ...fila,
+    assignedToCurrentUnit: unidadIds === null || unidadIds.includes(fila.currentUnitId),
     status: estadoEtiquetas[fila.state],
     tone: tonoEstado(fila.state, fila.priority),
     due: textoVencimiento(fila.dueAt, fila.state),
@@ -235,7 +255,7 @@ async function siguienteCodigo() {
   return `HR-${gestion}-${String(ultimo).padStart(5, "0")}`;
 }
 
-export async function crearHojaDeRuta(input: NuevaHojaRuta, actor?: ActorHojaRuta) {
+export async function crearHojaDeRuta(input: NuevaHojaRuta, actor?: ActorHojaRuta, registration?: { unitId: string; office: string }) {
   const db = getDb();
   const tipo: TipoHojaRuta = input.tipo ?? "solicitud_externa";
   const esComunicacionInterna = tipo === "comunicacion_interna";
@@ -245,69 +265,48 @@ export async function crearHojaDeRuta(input: NuevaHojaRuta, actor?: ActorHojaRut
   const [secretariaGeneral] = await db
     .select()
     .from(unidades)
-    .where(and(eq(unidades.codigo, "SG"), eq(unidades.activa, true)))
+    .where(and(registration ? eq(unidades.id, registration.unitId) : eq(unidades.codigo, "SG"), eq(unidades.activa, true)))
     .limit(1);
 
   if (!secretariaGeneral) {
     throw new Error("Secretaría General no está configurada como unidad activa.");
   }
 
-  const datosSolicitante = {
-    tipo: "persona" as const,
-    nombre: input.remitente.trim(),
-    documento: null,
-    telefono: esComunicacionInterna ? null : input.telefono?.trim() || null,
-    email: esComunicacionInterna ? null : input.email?.trim() || null,
-  };
-  const [solicitante] = await db.insert(solicitantes).values(datosSolicitante).returning();
-
+  const purpose = input.purpose ?? "general";
+  let requestingUnitId = input.requestingUnitId;
+  let parentRouteId: string | null = null;
+  let procurementId = input.procurementId || null;
+  if (purpose !== "general") {
+    if (!esComunicacionInterna || !actor || !registration) throw new Error("El proceso debe registrarse como comunicación interna por Secretaría.");
+    if ((purpose === "contratacion" && registration.office !== "rpa") || (purpose === "pago" && registration.office !== "gabinete")) throw new Error("La oficina de registro no corresponde al tipo de proceso.");
+    if (!input.reference || input.reference.trim().length < 5) throw new Error("Registra la referencia del documento inicial.");
+    if (purpose === "pago") {
+      const [parent] = await db.select({ id: hojasDeRuta.id, unitId: routeProcesses.requestingUnitId, stage: routeProcesses.stage, procurementId: routeProcesses.procurementId }).from(routeProcesses)
+        .innerJoin(hojasDeRuta, eq(hojasDeRuta.id, routeProcesses.routeId)).where(and(eq(hojasDeRuta.codigo, (input.parentRouteCode ?? "").trim().toUpperCase()), eq(routeProcesses.purpose, "contratacion"))).limit(1);
+      if (!parent || parent.stage !== "conformidad") throw new Error("La hoja de origen debe ser una contratación con recepción o conformidad registrada.");
+      parentRouteId = parent.id; requestingUnitId = parent.unitId; procurementId = parent.procurementId;
+    }
+    const [requestingUnit] = await db.select({ id: unidades.id }).from(unidades).where(and(eq(unidades.id, requestingUnitId ?? "00000000-0000-0000-0000-000000000000"), eq(unidades.activa, true)));
+    if (!requestingUnit) throw new Error("Selecciona una unidad solicitante activa.");
+    if (procurementId) {
+      const [procurement] = await db.select().from(contrataciones).where(eq(contrataciones.id, procurementId));
+      if (!procurement || procurement.unidadSolicitanteId !== requestingUnitId) throw new Error("El proceso de contratación no corresponde a la unidad solicitante.");
+    }
+  }
+  const solicitanteId = randomUUID();
   const codigo = await siguienteCodigo();
+  const hoja = { id: randomUUID(), codigo, consignatario: input.consignatario.trim(), prioridad: input.prioridad ?? "normal" };
   const ahora = new Date();
-  const diasLimite = input.prioridad === "urgente" ? 1 : input.prioridad === "alta" ? 3 : 5;
-  const fechaLimite = new Date(ahora.getTime() + diasLimite * 86_400_000);
-
-  const [hoja] = await db
-    .insert(hojasDeRuta)
-    .values({
-      codigo,
-      tipo,
-      consignatario: input.consignatario.trim(),
-      asunto: input.asunto.trim(),
-      prioridad: input.prioridad ?? "normal",
-      estado: "recibido",
-      solicitanteId: solicitante.id,
-      unidadActualId: secretariaGeneral.id,
-      creadoPorId: null,
-      fechaLimite,
-    })
-    .returning();
-
-  await db.insert(eventosSeguimiento).values({
-    hojaRutaId: hoja.id,
-    estado: "recibido",
-    titulo: "Solicitud registrada",
-    descripcion: "Secretaría General registró y recibió la solicitud. Queda pendiente de revisión para su primera derivación.",
-    unidadId: secretariaGeneral.id,
-    funcionarioId: null,
-    actorUsuarioId: actor?.userId ?? null,
-    actorNombre: actor?.name ?? null,
-    publico: !esComunicacionInterna,
-  });
-
-  await db.insert(auditoria).values({
-    entidad: "hoja_de_ruta",
-    entidadId: hoja.id,
-    accion: "crear",
-    funcionarioId: null,
-    detalle: {
-      codigo,
-      unidadRecepcion: secretariaGeneral.codigo,
-      consignatario: hoja.consignatario,
-      prioridad: hoja.prioridad,
-      actorUserId: actor?.userId,
-      actorName: actor?.name,
-    },
-  });
+  // No se inventa un plazo legal de contratación según la prioridad.
+  const fechaLimite = purpose === "general" ? new Date(ahora.getTime() + (input.prioridad === "urgente" ? 1 : input.prioridad === "alta" ? 3 : 5) * 86_400_000) : null;
+  const statements = [
+    db.insert(solicitantes).values({ id: solicitanteId, tipo: "persona", nombre: input.remitente.trim(), telefono: esComunicacionInterna ? null : input.telefono?.trim() || null, email: esComunicacionInterna ? null : input.email?.trim() || null }),
+    db.insert(hojasDeRuta).values({ ...hoja, tipo, asunto: input.asunto.trim(), prioridad: input.prioridad ?? "normal", estado: "recibido", solicitanteId, unidadActualId: secretariaGeneral.id, fechaLimite }),
+    ...(purpose !== "general" ? [db.insert(routeProcesses).values({ routeId: hoja.id, purpose, requestingUnitId: requestingUnitId!, registrationUnitId: secretariaGeneral.id, registeredBy: actor!.userId, parentRouteId, procurementId, stage: purpose === "pago" ? "solicitud_pago" : "solicitud_inicio", reference: input.reference!.trim() })] : []),
+    db.insert(eventosSeguimiento).values({ hojaRutaId: hoja.id, estado: "recibido", titulo: "Solicitud registrada", descripcion: purpose === "general" ? "Secretaría registró y recibió la solicitud. Pendiente de revisión y primera derivación." : input.reference!.trim(), unidadId: secretariaGeneral.id, actorUsuarioId: actor?.userId ?? null, actorNombre: actor?.name ?? null, publico: !esComunicacionInterna }),
+    db.insert(auditoria).values({ entidad: "hoja_de_ruta", entidadId: hoja.id, accion: "crear", detalle: { codigo, purpose, requestingUnitId, parentRouteId, unidadRecepcion: secretariaGeneral.codigo, consignatario: hoja.consignatario, prioridad: hoja.prioridad, actorUserId: actor?.userId, actorName: actor?.name } }),
+  ];
+  await db.batch(statements as [typeof statements[number], ...typeof statements]);
 
   return obtenerDetalleHojaRuta(hoja.id, null);
 }
@@ -326,6 +325,10 @@ async function verificarAccesoHojaRuta(
   if (!hoja) throw new Error("La hoja de ruta no existe.");
   if (unidadIds === null) return hoja;
   if (unidadIds.includes(hoja.currentUnitId)) return hoja;
+  if (!soloUnidadActual && unidadIds.length) {
+    const [requested] = await db.select({ id: routeProcesses.routeId }).from(routeProcesses).where(and(eq(routeProcesses.routeId, hojaRutaId), inArray(routeProcesses.requestingUnitId, unidadIds))).limit(1);
+    if (requested) return hoja;
+  }
   if (soloUnidadActual) throw new HojaRutaAccessError("La hoja de ruta pertenece actualmente a otra unidad.");
   if (!unidadIds.length) throw new HojaRutaAccessError("Tu cuenta no tiene una unidad municipal asignada.");
 
@@ -413,6 +416,7 @@ export async function obtenerDetalleHojaRuta(hojaRutaId: string, unidadIds: stri
     finishedAt: hoja.finishedAt?.toISOString() ?? null,
     createdAt: hoja.createdAt.toISOString(),
     updatedAt: hoja.updatedAt.toISOString(),
+    process: await getRouteProcess(hojaRutaId),
     units: unidadesMunicipales,
     events: eventos.map((event) => ({
       ...event,
@@ -446,6 +450,7 @@ export async function gestionarHojaRuta(
 ) {
   const hoja = await verificarAccesoHojaRuta(hojaRutaId, unidadIds, true);
   assertRouteTransition(hoja.state, action.type);
+  if (action.type === "close") await guardProcessClosure(hojaRutaId);
   const closedStates = new Set(["finalizado", "archivado"]);
   if (closedStates.has(hoja.state) && action.type !== "archive" && action.type !== "reopen") {
     throw new Error("La hoja de ruta está cerrada. Debes reabrirla antes de modificarla.");

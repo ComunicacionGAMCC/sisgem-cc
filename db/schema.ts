@@ -544,3 +544,28 @@ export const auditoria = pgTable(
   },
   (table) => [index("auditoria_entidad_idx").on(table.entidad, table.entidadId)],
 );
+
+// Las dos oficinas de registro se habilitan por cuenta individual, nunca por nombre.
+export const routeRegistrars = pgTable("hojas_ruta_registradores", {
+  office: varchar("oficina", { length: 20 }).primaryKey(),
+  userId: uuid("usuario_id"),
+  displayName: varchar("nombre", { length: 220 }).notNull(),
+  unitId: uuid("unidad_id").notNull().references(() => unidades.id),
+}, (table) => [uniqueIndex("hojas_ruta_registradores_usuario_uidx").on(table.userId),
+  check("hojas_ruta_registradores_oficina_check", sql`${table.office} in ('gabinete', 'rpa')`)]);
+
+export const routeProcesses = pgTable("hojas_ruta_procesos", {
+  routeId: uuid("hoja_ruta_id").primaryKey().references(() => hojasDeRuta.id, { onDelete: "cascade" }),
+  purpose: varchar("proposito", { length: 20 }).notNull(),
+  requestingUnitId: uuid("unidad_solicitante_id").notNull().references(() => unidades.id),
+  registrationUnitId: uuid("unidad_registro_id").notNull().references(() => unidades.id),
+  registeredBy: uuid("registrado_por").notNull(),
+  parentRouteId: uuid("hoja_origen_id").references(() => hojasDeRuta.id, { onDelete: "restrict" }),
+  procurementId: uuid("contratacion_id").references(() => contrataciones.id, { onDelete: "restrict" }),
+  stage: varchar("etapa", { length: 40 }).notNull(),
+  reference: text("referencia").notNull(),
+  ...auditColumns,
+}, (table) => [index("hojas_ruta_procesos_solicitante_idx").on(table.requestingUnitId),
+  index("hojas_ruta_procesos_origen_idx").on(table.parentRouteId),
+  check("hojas_ruta_procesos_proposito_check", sql`${table.purpose} in ('contratacion', 'pago')`),
+  check("hojas_ruta_procesos_vinculo_check", sql`(${table.purpose} = 'pago' and ${table.parentRouteId} is not null) or (${table.purpose} = 'contratacion' and ${table.parentRouteId} is null)`)]);

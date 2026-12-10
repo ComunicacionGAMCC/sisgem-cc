@@ -1,5 +1,11 @@
 import { getMunicipalIsoDate } from "./municipal-date";
 
+export function routeBelongsInTray(route: { state?: string; assignedToCurrentUnit?: boolean }, filter: "recibir" | "derivar" | "historial") {
+  if (filter === "historial") return true;
+  if (route.assignedToCurrentUnit === false) return false;
+  return filter === "recibir" ? route.state === "derivado" : ["recibido", "en_proceso", "observado"].includes(route.state ?? "");
+}
+
 export const routeActions = [
   { value: "receive", label: "Confirmar recepción", permission: "sigem.routes.receive", states: ["derivado"] },
   { value: "derive", label: "Derivar a otra unidad", permission: "sigem.routes.route", states: ["recibido", "en_proceso", "observado"] },
