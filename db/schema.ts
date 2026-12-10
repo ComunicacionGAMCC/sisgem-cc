@@ -557,7 +557,7 @@ export const routeRegistrars = pgTable("hojas_ruta_registradores", {
 export const routeProcesses = pgTable("hojas_ruta_procesos", {
   routeId: uuid("hoja_ruta_id").primaryKey().references(() => hojasDeRuta.id, { onDelete: "cascade" }),
   purpose: varchar("proposito", { length: 20 }).notNull(),
-  requestingUnitId: uuid("unidad_solicitante_id").notNull().references(() => unidades.id),
+  requestingUnitId: uuid("unidad_solicitante_id").references(() => unidades.id),
   registrationUnitId: uuid("unidad_registro_id").notNull().references(() => unidades.id),
   registeredBy: uuid("registrado_por").notNull(),
   parentRouteId: uuid("hoja_origen_id").references(() => hojasDeRuta.id, { onDelete: "restrict" }),
@@ -567,5 +567,13 @@ export const routeProcesses = pgTable("hojas_ruta_procesos", {
   ...auditColumns,
 }, (table) => [index("hojas_ruta_procesos_solicitante_idx").on(table.requestingUnitId),
   index("hojas_ruta_procesos_origen_idx").on(table.parentRouteId),
-  check("hojas_ruta_procesos_proposito_check", sql`${table.purpose} in ('contratacion', 'pago')`),
-  check("hojas_ruta_procesos_vinculo_check", sql`(${table.purpose} = 'pago' and ${table.parentRouteId} is not null) or (${table.purpose} = 'contratacion' and ${table.parentRouteId} is null)`)]);
+  check("hojas_ruta_procesos_proposito_check", sql`${table.purpose} in ('general', 'contratacion', 'pago')`),
+  check("hojas_ruta_procesos_vinculo_check", sql`${table.purpose} = 'general' or (${table.purpose} = 'pago' and ${table.parentRouteId} is not null) or (${table.purpose} = 'contratacion' and ${table.parentRouteId} is null)`)]);
+
+export const routeTrackingAccess = pgTable("hojas_ruta_consultas", {
+  routeId: uuid("hoja_ruta_id").primaryKey().references(() => hojasDeRuta.id, { onDelete: "cascade" }),
+  codeHash: varchar("codigo_hash", { length: 64 }).notNull(),
+  active: boolean("activo").default(true).notNull(),
+  issuedBy: uuid("emitido_por").notNull(),
+  ...auditColumns,
+}, (table) => [uniqueIndex("hojas_ruta_consultas_codigo_uidx").on(table.codeHash)]);

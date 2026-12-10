@@ -472,7 +472,7 @@ function InternalPortal({ view, setView, openCitizen, openRouteModal, filter, se
         {view === "agenda" && <AgendaModule today={today} />}
         {view === "transparencia" && <TransparencyModule today={today} />}
       </main>
-      {routeModal && canCreateRoutes && <RouteCreateModal mode={routeModal} close={() => setRouteModal(null)} succeed={routeCreated} createdCode={createdCode} />}
+      {routeModal && canCreateRoutes && <RouteCreateModal mode={routeModal} close={() => setRouteModal(null)} succeed={routeCreated} createdCode={createdCode} onOpenAgenda={canAccessAgenda ? () => { setRouteModal(null); setView("agenda"); } : undefined} />}
     </div>
   );
 }

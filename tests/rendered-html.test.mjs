@@ -60,11 +60,8 @@ test("implements the complete auditable route workflow", async () => {
   assert.match(ui, /Historial del trámite/);
   assert.match(ui, /Documentos adjuntos/);
   assert.match(ui, /Visible en seguimiento ciudadano/);
-  assert.match(ui, /Tipo de solicitud/);
-  assert.match(ui, /requestType === "comunicacion_interna"/);
-  assert.match(ui, /!isInternalCommunication && <div className="formGrid">/);
   assert.doesNotMatch(ui, /name="filePublic"/);
-  assert.match(listApi, /El número de teléfono es obligatorio para solicitudes externas y de audiencia/);
+  assert.match(listApi, /normalizeRouteRegistration/);
   assert.match(service, /ne\(hojasDeRuta\.tipo, "comunicacion_interna"\)/);
   assert.match(service, /eventPublic = hoja\.type !== "comunicacion_interna" && eventPublic/);
   assert.match(service, /attachmentPublic = hoja\.type !== "comunicacion_interna" && input\.public/);

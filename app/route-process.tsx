@@ -1,13 +1,11 @@
 "use client";
-import { FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useAccess } from "./access";
-import { nextProcessStage, stagesForPurpose } from "../lib/route-procurement";
 import type { RouteDetail } from "./hojas-ruta";
 
 export type RegistrationOptions = {
   registrar: { office: string; displayName: string; unitId: string } | null;
   units: Array<{ id: string; name: string; code: string }>;
-  procurements: Array<{ id: string; code: string; title: string; unitId: string }>;
 };
 export function useRouteRegistration() {
   const { session } = useAccess();
@@ -24,61 +22,40 @@ export function useRouteRegistration() {
   }, [token]);
   return { options, error };
 }
-
 export function RouteCreateButton({ onClick }: { onClick: () => void }) {
   const { options } = useRouteRegistration();
   const access = useAccess();
   return options?.registrar && access.hasPermission("sigem.routes.create") ? <button type="button" className="primaryAction" onClick={onClick}><span aria-hidden="true">＋</span>Nueva hoja de ruta</button> : null;
 }
-
-export function RouteProcessPanel({ route, canWork, onUpdated, onOpen }: { route: RouteDetail; canWork: boolean; onUpdated: (route: RouteDetail) => void; onOpen: (id: string) => void }) {
-  const { session, hasPermission } = useAccess();
+export function RouteTrackingPanel({ route, onOpen }: { route: RouteDetail; onOpen: (id: string) => void }) {
+  const { session } = useAccess();
+  const { options } = useRouteRegistration();
+  const [active, setActive] = useState(route.externalTrackingEnabled);
+  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  if (!route.process) return null;
-  const process = route.process;
-  const stages = stagesForPurpose(process.purpose);
-  const index = stages.findIndex((item) => item.code === process.stage);
-  const next = nextProcessStage(process.purpose, process.stage);
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!next || busy) return;
-    const form = new FormData(event.currentTarget);
-    setBusy(true); setError("");
-    try {
-      const response = await fetch(`/api/hojas-ruta/${route.id}/etapa`, { method: "POST", headers: { Authorization: `Bearer ${session?.access_token}`, "Content-Type": "application/json" }, body: JSON.stringify({ stage: next.code, expectedStage: process.stage, reference: form.get("reference") }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error);
-      onUpdated(data.item);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo guardar la etapa."); }
-    finally { setBusy(false); }
-  }
-  async function link(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const [copied, setCopied] = useState(false);
+  async function change(revoke: boolean) {
     if (busy) return;
-    const form = new FormData(event.currentTarget);
-    setBusy(true); setError("");
+    if (active && !window.confirm(revoke ? "¿Retirar el acceso de consulta? El código dejará de funcionar." : "¿Generar un código nuevo? El anterior dejará de funcionar.")) return;
+    setBusy(true); setError(""); setCopied(false);
     try {
-      const response = await fetch(`/api/hojas-ruta/${route.id}/etapa`, { method: "POST", headers: { Authorization: `Bearer ${session?.access_token}`, "Content-Type": "application/json" }, body: JSON.stringify({ kind: "link", code: form.get("code") }) });
+      const response = await fetch(`/api/hojas-ruta/${route.id}/seguimiento`, { method: revoke ? "DELETE" : "POST", headers: { Authorization: `Bearer ${session?.access_token}` } });
       const data = await response.json(); if (!response.ok) throw new Error(data.error);
-      onUpdated(data.item);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo vincular el proceso."); }
+      setActive(data.active); setCode(data.code ?? "");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo administrar el código."); }
     finally { setBusy(false); }
   }
-  return <section className="routeSection routeProcessSection">
-    <div className="routeSectionTitle"><div><span>{process.purpose === "pago" ? "SOLICITUD DE PAGO" : "PROCESO DE CONTRATACIÓN"}</span><h3>{stages[index]?.label ?? process.stage}</h3></div><b>{index + 1}/{stages.length}</b></div>
-    <p className="routeProcessUnit">Unidad solicitante · <strong>{process.requestingUnitName}</strong></p>
-    {process.procurement && <p className="routeProcessUnit">{process.procurement.code} · {process.procurement.modality === "anpe" ? "ANPE" : process.procurement.modality.replaceAll("_", " ")}</p>}
-    {process.purpose === "contratacion" && !process.procurement && canWork && hasPermission("sigem.routes.update") && <form className="routeMilestoneForm" onSubmit={link}><label>Vincular con Contrataciones<input name="code" required maxLength={24} placeholder="Código C-2026-0001" disabled={busy} /></label><button disabled={busy}>Vincular proceso</button></form>}
-    <ol className="routeProcessSteps">{stages.map((stage, i) => <li key={stage.code} className={i <= index ? "complete" : ""} aria-current={i === index ? "step" : undefined}><span>{i < index ? "✓" : i + 1}</span>{stage.label}</li>)}</ol>
-    <p className="routeProcessReference"><strong>Último respaldo</strong>{process.reference}</p>
-    {process.parent && <button className="routeLinkedButton" type="button" onClick={() => onOpen(process.parent!.id)}>Contratación de origen · {process.parent.code} →</button>}
-    {process.related.map((item) => <button className="routeLinkedButton" key={item.id} type="button" onClick={() => onOpen(item.id)}>Solicitud de pago · {item.code} →</button>)}
-    {next && canWork && hasPermission("sigem.routes.update") && <form className="routeMilestoneForm" onSubmit={submit} key={`${route.id}-${process.stage}`}>
-      <label>Registrar respaldo: {next.label}<textarea name="reference" required minLength={5} maxLength={2000} rows={2} placeholder={`Número, fecha y referencia: ${next.evidence}`} disabled={busy} /></label>
-      <p>Registra el documento emitido por la autoridad competente. Puedes adjuntarlo en Documentos adjuntos.</p>
-      <button className="primaryAction" disabled={busy}>{busy ? "Guardando…" : "Registrar hito documental"}</button>
-    </form>}
+  const process = route.process;
+  if (!options?.registrar && !process?.requestingUnitName && !process?.parent && !process?.related.length) return null;
+  return <section className="routeSection routeTrackingSection">
+    {process?.requestingUnitName && <p className="routeProcessUnit">Unidad solicitante · <strong>{process.requestingUnitName}</strong></p>}
+    {process?.parent && <button className="routeLinkedButton" type="button" onClick={() => onOpen(process.parent!.id)}>Hoja relacionada · {process.parent.code} →</button>}
+    {process?.related.map((item) => <button className="routeLinkedButton" key={item.id} type="button" onClick={() => onOpen(item.id)}>Hoja relacionada · {item.code} →</button>)}
+    {options?.registrar && <><h3>Consulta para el interesado</h3><p className="routeSharingHelp">Comparte un código para consultar el estado y la unidad actual. Los documentos y notas internas permanecen en SIGEM.</p>
+    <div className="routeSharingActions"><button type="button" onClick={() => void change(false)} disabled={busy}>{busy ? "Actualizando…" : active ? "Generar nuevo código" : "Generar código de consulta"}</button>{active && <button type="button" onClick={() => void change(true)} disabled={busy}>Retirar acceso</button>}</div>
+    {active && !code && <p className="routeSharingHelp">Consulta habilitada. Genera otro código si necesitas reemplazar el entregado.</p>}
+    {code && <div className="routeSharedCode"><label>Código para entregar al interesado<input readOnly value={code} onFocus={(event) => event.target.select()} /></label><button type="button" onClick={async () => { try { await navigator.clipboard.writeText(code); setCopied(true); } catch { setError("Selecciona el código y cópialo manualmente."); } }}>{copied ? "Copiado" : "Copiar código"}</button><a href={`/?codigo=${encodeURIComponent(code)}#seguimiento`} target="_blank" rel="noreferrer">Abrir consulta ↗</a></div>}</>}
     {error && <p className="formError" role="alert">{error}</p>}
   </section>;
 }
