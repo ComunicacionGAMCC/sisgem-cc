@@ -425,6 +425,8 @@ function InternalPortal({ view, setView, openCitizen, openRouteModal, filter, se
 }) {
   const access = useAccess();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [requestedRouteId, setRequestedRouteId] = useState("");
+  const clearRequestedRoute = useCallback(() => setRequestedRouteId(""), []);
   const currentView = internalViewMeta[view];
   const canManageUsers = access.hasPermission("platform.users.manage") || access.hasPermission("sigem.users.manage") || access.hasPermission("health.users.manage");
   const canAccessAgenda = canAccessCabinetAgenda(access.context);
@@ -464,7 +466,7 @@ function InternalPortal({ view, setView, openCitizen, openRouteModal, filter, se
       <main className="internalMain">
         <header className="internalHeader"><div className="internalPageIdentity"><span className="pageIdentityIcon"><UiIcon name={currentView.icon} size={23} /></span><div><span className="sectionKicker">GAMCC · GESTIÓN INTERNA</span><h1>{currentView.title}</h1></div></div><div className="headerActions"><span className="demoPill live" title={routeDataLive ? "Datos municipales conectados" : "Acceso institucional verificado"}><UiIcon name="shield" size={15} /> Acceso protegido</span><PushNotificationControl compact /><div className="notificationMenu"><button className="iconButton" aria-label={`Notificaciones: ${routeAlerts.length} pendientes`} aria-expanded={notificationsOpen} onClick={() => setNotificationsOpen((open) => !open)}><UiIcon name="bell" size={19} />{routeAlerts.length > 0 && <span className="notificationCount">{routeAlerts.length > 9 ? "9+" : routeAlerts.length}</span>}</button>{notificationsOpen && <section className="notificationPanel" aria-label="Alertas de hojas de ruta"><header><div><span>ALERTAS</span><strong>Requieren atención</strong></div><button onClick={() => setNotificationsOpen(false)} aria-label="Cerrar alertas">×</button></header><div className="notificationList">{routeAlerts.length ? routeAlerts.slice(0, 6).map((alert) => <button key={alert.route.code} onClick={() => openRoute(alert.route)}><i className={alert.level} /><span><strong>{alert.label}</strong><small>{alert.route.code} · {alert.route.title}</small></span><UiIcon name="chevron" size={15} /></button>) : <p>No tienes alertas pendientes.</p>}</div>{routeAlerts.length > 0 && <button className="notificationFooter" onClick={() => { setView("hojas"); setFilter("historial"); setNotificationsOpen(false); }}>Ver bandeja completa <UiIcon name="chevron" size={14} /></button>}</section>}</div><button className="portalLink" onClick={openCitizen}>Portal ciudadano <UiIcon name="external" size={15} /></button></div></header>
         {view === "inicio" && <Dashboard setView={(nextView) => { if (nextView === "hojas" && mayorReadOnly) setFilter("historial"); setView(nextView); }} openRouteModal={openRouteModal} items={allRoutes} userName={greetingName} today={today} canAccessAgenda={canAccessAgenda} canCreateRoutes={canCreateRoutes} openRoute={openRoute} />}
-        {view === "hojas" && <RoutesModule openRouteModal={openRouteModal} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch} visibleRoutes={visibleRoutes} allRoutes={allRoutes} loading={routeLoading} loadError={!routeDataLive} refresh={refreshRoutes} />}
+        {view === "hojas" && <RoutesModule openRouteModal={openRouteModal} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch} visibleRoutes={visibleRoutes} allRoutes={allRoutes} loading={routeLoading} loadError={!routeDataLive} refresh={refreshRoutes} requestedRouteId={requestedRouteId} onRouteOpened={clearRequestedRoute} />}
         {view === "fichas" && <MedicalModule />}
         {view === "accesos" && <AccessManagement />}
         {view === "rrhh" && <HumanResourcesModule />}
@@ -472,7 +474,7 @@ function InternalPortal({ view, setView, openCitizen, openRouteModal, filter, se
         {view === "agenda" && <AgendaModule today={today} />}
         {view === "transparencia" && <TransparencyModule today={today} />}
       </main>
-      {routeModal && canCreateRoutes && <RouteCreateModal mode={routeModal} close={() => setRouteModal(null)} succeed={routeCreated} createdCode={createdCode} onOpenAgenda={canAccessAgenda ? () => { setRouteModal(null); setView("agenda"); } : undefined} />}
+      {routeModal && canCreateRoutes && <RouteCreateModal mode={routeModal} close={() => setRouteModal(null)} succeed={(code, id) => { routeCreated(code); if (id) { setRouteModal(null); setSearch(""); setView("hojas"); setRequestedRouteId(id); } }} createdCode={createdCode} onOpenAgenda={canAccessAgenda ? () => { setRouteModal(null); setView("agenda"); } : undefined} />}
     </div>
   );
 }
@@ -512,8 +514,8 @@ function RouteList({ items, full = false, onOpen }: { items: readonly RouteItem[
   return <div className={`inboxList ${full ? "full" : ""}`}>{items.length ? items.map((route) => <article className="inboxRow" key={route.code}><span className="docGlyph"><UiIcon name="document" size={19} /></span><div className="inboxIdentity"><strong>{route.title}</strong><span>{route.sender} · <b>{route.code}</b></span></div><span className="unitPill">{route.unit}</span><div className="inboxStatus"><span className={route.tone}>{route.status}</span><small>{route.due}</small></div><button aria-label={`Abrir ${route.code}`} onClick={() => onOpen?.(route)}><UiIcon name="chevron" size={17} /></button></article>) : <p className="emptyState">No hay hojas de ruta que requieran atención.</p>}</div>;
 }
 
-function RoutesModule({ openRouteModal, filter, setFilter, search, setSearch, visibleRoutes, allRoutes, loading, loadError, refresh }: { openRouteModal: () => void; filter: RouteFilter; setFilter: (value: RouteFilter) => void; search: string; setSearch: (value: string) => void; visibleRoutes: readonly RouteItem[]; allRoutes: readonly RouteItem[]; loading: boolean; loadError: boolean; refresh: () => void }) {
-  return <RouteWorkflowPanel openRouteModal={openRouteModal} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch} visibleRoutes={visibleRoutes} allRoutes={allRoutes} loading={loading} loadError={loadError} refresh={refresh} />;
+function RoutesModule({ openRouteModal, filter, setFilter, search, setSearch, visibleRoutes, allRoutes, loading, loadError, refresh, requestedRouteId, onRouteOpened }: { openRouteModal: () => void; filter: RouteFilter; setFilter: (value: RouteFilter) => void; search: string; setSearch: (value: string) => void; visibleRoutes: readonly RouteItem[]; allRoutes: readonly RouteItem[]; loading: boolean; loadError: boolean; refresh: () => void; requestedRouteId?: string; onRouteOpened?: () => void }) {
+  return <RouteWorkflowPanel openRouteModal={openRouteModal} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch} visibleRoutes={visibleRoutes} allRoutes={allRoutes} loading={loading} loadError={loadError} refresh={refresh} requestedRouteId={requestedRouteId} onRouteOpened={onRouteOpened} />;
 }
 
 function TransparencyModule({ today }: { today: Date | null }) {

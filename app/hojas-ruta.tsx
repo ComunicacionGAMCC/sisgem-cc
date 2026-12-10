@@ -1,10 +1,11 @@
 "use client";
 
 import QRCode from "qrcode";
+import { useRouteDialog } from "./use-route-dialog";
 import { RouteCreateButton, RouteTrackingPanel, useRouteRegistration } from "./route-process";
 import type { getRouteProcess } from "../db/route-processes";
 import { availableRouteActions, routeBelongsInTray } from "../lib/route-workflow";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useAccess } from "./access";
 import { UiIcon } from "./ui-icons";
 
@@ -120,7 +121,7 @@ function RoutePrintSheet({ route, qrDataUrl }: { route: RouteDetail; qrDataUrl: 
 }
 
 export function RouteWorkflowPanel({
-  openRouteModal, filter, setFilter, search, setSearch, visibleRoutes, allRoutes, loading, refresh, loadError = false,
+  openRouteModal, filter, setFilter, search, setSearch, visibleRoutes, allRoutes, loading, refresh, loadError = false, requestedRouteId, onRouteOpened,
 }: {
   openRouteModal: () => void;
   filter: RouteFilter;
@@ -131,9 +132,12 @@ export function RouteWorkflowPanel({
   allRoutes: readonly RouteItem[];
   loading: boolean;
   loadError?: boolean;
+  requestedRouteId?: string;
+  onRouteOpened?: () => void;
   refresh: () => void;
 }) {
   const access = useAccess();
+  const [detailTab, setDetailTab] = useState<"recorrido" | "documentos" | "historial">("recorrido");
   const [selected, setSelected] = useState<RouteDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState("");
@@ -142,6 +146,9 @@ export function RouteWorkflowPanel({
   const [submitting, setSubmitting] = useState(false);
   const [generatedQr, setGeneratedQr] = useState<{ code: string; dataUrl: string } | null>(null);
   const detailRequest = useRef(0);
+  const detailDialog = useRef<HTMLElement>(null);
+  const closeDetail = useCallback(() => setSelected(null), []);
+  useRouteDialog(detailDialog, !!selected, closeDetail, submitting);
   const [statusFilter, setStatusFilter] = useState("todos");
   const [sortOrder, setSortOrder] = useState("priority");
   const [page, setPage] = useState(1);
@@ -167,10 +174,11 @@ export function RouteWorkflowPanel({
     return () => { active = false; };
   }, [selectedCode, selectedIsInternal]);
 
-  async function openDetail(id?: string) {
+  const openDetail = useCallback(async (id?: string) => {
     if (!id || submitting) return;
     const requestId = ++detailRequest.current;
     setSelected(null);
+    setDetailTab("recorrido");
     setDetailLoading(true);
     setError("");
     setNotice("");
@@ -186,7 +194,13 @@ export function RouteWorkflowPanel({
     } finally {
       if (requestId === detailRequest.current) setDetailLoading(false);
     }
-  }
+  }, [access.hasPermission, submitting, token]);
+
+  useEffect(() => {
+    if (!requestedRouteId) return;
+    const timer = setTimeout(() => { void openDetail(requestedRouteId); onRouteOpened?.(); }, 0);
+    return () => clearTimeout(timer);
+  }, [requestedRouteId, onRouteOpened, openDetail]);
 
   async function submitAction(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -277,7 +291,7 @@ export function RouteWorkflowPanel({
   const action = allowedActions.some((item) => item.value === requestedAction) ? requestedAction : allowedActions[0]?.value ?? "";
   const descriptionRequired = ["derive", "act", "observe", "close", "reopen"].includes(action);
   const isInitialReview = state === "recibido" && selected?.derivations.length === 0;
-  const actionTitle = action === "receive" ? "Confirmar recepción" : action === "derive" ? isInitialReview ? "Registrar primera derivación" : "Derivar a otra unidad" : "Registrar movimiento";
+  const actionTitle = allowedActions.find((item) => item.value === action)?.label ?? "Gestionar expediente";
   const currentUnit = selected?.currentUnit || selected?.unit || "Unidad municipal";
   const emptyMessage = filter === "recibir" ? "No tienes trámites pendientes de recibir." : filter === "derivar" ? "No tienes trámites en gestión." : "No se encontraron hojas de ruta.";
 
@@ -297,7 +311,7 @@ export function RouteWorkflowPanel({
   const changeFilter = (next: RouteFilter) => { setFilter(next); setPage(1); };
 
   return <section className="moduleView routeWorkflow">
-    <div className="moduleTitle"><div><h2>Hojas de ruta<span>.</span></h2></div><RouteCreateButton onClick={openRouteModal} /></div>
+    <div className="moduleTitle"><div><h2>Hojas de ruta</h2></div><RouteCreateButton onClick={openRouteModal} /></div>
 
     <div className="routeWorkspace">
     <nav className="routeInboxTabs" aria-label="Bandejas de hojas de ruta">
@@ -306,7 +320,7 @@ export function RouteWorkflowPanel({
       <button aria-pressed={filter === "historial"} className={filter === "historial" ? "selected" : ""} onClick={() => changeFilter("historial")}><span className="routeTabIcon"><RoutePanelIcon kind="archive" /></span><span><strong>Historial</strong></span><b>{allRoutes.length}</b></button>
     </nav>
 
-    <div className="routeControls"><div className="routeSearchBar"><span><UiIcon name="search" size={19} /></span><input aria-label="Buscar por código, asunto o remitente" placeholder="Buscar por código, asunto o remitente…" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />{search ? <button onClick={() => setSearch("")}>Limpiar</button> : null}</div>
+    <div className="routeControls"><div className="routeSearchBar"><span><UiIcon name="search" size={19} /></span><input aria-label="Buscar por código, asunto o remitente" placeholder="Buscar expediente…" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />{search ? <button onClick={() => setSearch("")}>Limpiar</button> : null}</div>
     <div className="routeListToolbar"><div>{filter === "historial" && <label><span className="routeSrOnly">Estado</span><select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}><option value="todos">Todos los estados</option><option value="recibido">Recibido</option><option value="derivado">Por recibir</option><option value="en_proceso">En proceso</option><option value="observado">Observado</option><option value="finalizado">Finalizado</option><option value="archivado">Archivado</option></select></label>}<label><span className="routeSrOnly">Orden</span><select value={sortOrder} onChange={(event) => { setSortOrder(event.target.value); setPage(1); }}><option value="priority">Prioridad y plazo</option><option value="oldest">Más antiguos</option><option value="newest">Más recientes</option></select></label><button className="routeRefreshButton" type="button" onClick={refresh} disabled={loading} aria-label="Actualizar bandeja" title="Actualizar bandeja"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" /><path d="M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1" /></svg></button></div></div></div>
     {error && !selected && <p className="formError" role="alert">{error}</p>}
     <section className="panel routeInboxPanel" aria-live="polite">{loading ? <p className="loadingState">Actualizando hojas de ruta…</p> : loadError ? <div className="routeEmpty" role="alert"><h3>No se pudo cargar la bandeja</h3><p>Comprueba tu conexión e inténtalo nuevamente.</p><button type="button" onClick={refresh}>Reintentar</button></div> : <div className="routeInboxList">{pageRoutes.length ? pageRoutes.map((route) => {
@@ -316,7 +330,7 @@ export function RouteWorkflowPanel({
         <span className={`routeStateGlyph ${isReceive ? "incoming" : isDerive ? "outgoing" : "history"}`}><RoutePanelIcon kind={isReceive ? "incoming" : isDerive ? "working" : "archive"} size={22} /></span>
         <div className="routeInboxIdentity"><div><b>{route.code}</b>{["alta", "urgente"].includes(route.priority ?? "") && <span className={`routePriority ${route.priority}`}>{route.priority}</span>}</div><strong>{route.title}</strong><small>{route.sender}</small></div>
         <div className="routeInboxUnit"><strong>{route.unit}</strong></div>
-        <div className="routeInboxStatus"><span className={route.tone}>{isReceive ? "Pendiente de recibir" : route.status}</span><small>{route.due}</small></div>
+        <div className="routeInboxStatus"><span className={route.tone}>{isReceive ? "Pendiente de recibir" : route.status}</span>{route.dueAt && <small>{route.due}</small>}</div>
         <button className="routeRowAction" onClick={() => openDetail(route.id)}>{route.assignedToCurrentUnit === false ? "Seguimiento" : isReceive && access.hasPermission("sigem.routes.receive") ? "Recibir" : isDerive && availableRouteActions(route.state ?? "", access.hasPermission).length ? "Gestionar" : "Ver detalle"}<UiIcon name="chevron" size={15} /></button>
       </article>;
     }) : <div className="routeEmpty"><div className="routeEmptyArt"><svg width="100" height="100" viewBox="0 0 100 100" fill="none" aria-hidden="true"><circle cx="50" cy="50" r="45" fill="#f1f5f1" /><rect x="25" y="22" width="43" height="57" rx="7" transform="rotate(-9 25 22)" fill="#e3ece4" /><rect x="32" y="19" width="43" height="58" rx="7" fill="white" stroke="#b7cbbd" strokeWidth="1.3" /><path d="M43 34h20M43 43h20M43 52h12" stroke="#b7cbbd" strokeWidth="2" strokeLinecap="round" /><circle cx="72" cy="71" r="15" fill="#315d43" /><path d="m65 71 5 5 9-10" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></div><h3>{search || scopedStatus !== "todos" ? "Sin coincidencias" : filter === "recibir" ? "Todo recibido" : "Todo al día"}</h3><p>{search || scopedStatus !== "todos" ? "Prueba otro texto o cambia el filtro de estado." : emptyMessage}</p></div>}</div>}</section>
@@ -326,37 +340,46 @@ export function RouteWorkflowPanel({
     </div>
 
     {detailLoading && <div className="modalBackdrop"><section className="routeModal"><p className="loadingState">Abriendo expediente…</p></section></div>}
-    {selected && <div className="modalBackdrop routeDetailBackdrop no-print" role="presentation" onMouseDown={(event) => { if (!submitting && event.target === event.currentTarget) setSelected(null); }}><section className="routeDetail" role="dialog" aria-modal="true" aria-labelledby="route-detail-title">
-      <header className="routeDetailHeader"><div><span>{selected.code}</span><h2 id="route-detail-title">{selected.title}</h2><p>{selected.sender} · {currentUnit}</p></div><div className="routeDetailHeaderActions"><button className="routePrintButton" onClick={() => window.print()} disabled={!selectedIsInternal && !qrDataUrl}><UiIcon name="document" size={17} />{selectedIsInternal || qrDataUrl ? "Imprimir hoja" : "Preparando QR…"}</button><button disabled={submitting} onClick={() => setSelected(null)} aria-label="Cerrar expediente">×</button></div></header>
-      <div className="routeSummary"><span className={selected.tone}>{selected.status}</span><div><small>Consignatario</small><strong>{selected.consignee || "No consignado"}</strong></div><div><small>Plazo</small><strong>{selected.due}</strong></div><div><small>Prioridad</small><strong>{selected.priority || "Normal"}</strong></div><div><small>Registrado</small><strong>{prettyDate(selected.createdAt)}</strong></div></div>
+    {selected && <div className="modalBackdrop routeDetailBackdrop no-print" role="presentation" onMouseDown={(event) => { if (!submitting && event.target === event.currentTarget) setSelected(null); }}><section ref={detailDialog} className="routeDetail" role="dialog" aria-modal="true" aria-labelledby="route-detail-title">
+      <header className="routeDetailHeader"><div><span className="routeDetailCode">{selected.code}</span><h2 id="route-detail-title">{selected.title}</h2><p>{selected.sender}</p></div><div className="routeDetailHeaderActions"><button className="routePrintButton" onClick={() => window.print()} disabled={!selectedIsInternal && !qrDataUrl}><UiIcon name="document" size={17} />{selectedIsInternal || qrDataUrl ? "Imprimir hoja" : "Preparando QR…"}</button><button disabled={submitting} onClick={() => setSelected(null)} aria-label="Cerrar expediente">×</button></div></header>
+      <div className="routeCustodyBar"><span className="routeCustodyIcon"><UiIcon name="route" size={21} /></span><div><small>UNIDAD ACTUAL</small><strong>{currentUnit}</strong></div><span className={"routeCustodyStatus " + selected.tone}>{state === "derivado" ? "Por recibir" : selected.status}</span></div>
+      <details className="routeDetailMetadata"><summary>Datos del expediente<UiIcon name="chevron" size={14} /></summary>      <div className="routeSummary"><span className={selected.tone}>{selected.status}</span><div><small>Dirigido a</small><strong>{selected.consignee || "No consignado"}</strong></div><div><small>Plazo</small><strong>{selected.due}</strong></div><div><small>Prioridad</small><strong>{selected.priority || "Normal"}</strong></div><div><small>Registrado</small><strong>{prettyDate(selected.createdAt)}</strong></div></div></details>
       {selected.description && <p className="routeDescription">{selected.description}</p>}
       {notice && <p className="formSuccess" role="status">{notice}</p>}
       {error && <p className="formError" role="alert">{error}</p>}
       <div className="routeDetailGrid">
         <div>
+
+          <nav className="routeDetailTabs" aria-label="Contenido del expediente">{([{ id: "recorrido", label: "Recorrido" }, { id: "documentos", label: "Documentos" }, { id: "historial", label: "Historial" }] as const).map((tab) => <button type="button" key={tab.id} aria-pressed={detailTab === tab.id} onClick={() => setDetailTab(tab.id)}>{tab.label}{tab.id === "documentos" && selected.attachments.length > 0 && <span>{selected.attachments.length}</span>}</button>)}</nav>
+          {detailTab === "recorrido" && <section className="routeSection"><div className="routeSectionTitle"><div><span>RECORRIDO</span><h3>Recepciones y derivaciones</h3></div><b>{selected.derivations.length} movimiento{selected.derivations.length === 1 ? "" : "s"}</b></div>{selected.derivations.length ? <div className="routeHandoffs">{selected.derivations.map((movement, index) => <article key={movement.id}><span>{selected.derivations.length - index}</span><div><strong>{movement.originUnit || "Secretaría General"} <b>→</b> {movement.destinationUnit}</strong><small>Derivada: {prettyDate(movement.derivedAt)}{movement.receivedAt ? ` · Recibida: ${prettyDate(movement.receivedAt)}` : ""}</small>{movement.note && <p>{movement.note}</p>}</div><em className={movement.state}>{derivationStateLabel(movement.state)}</em></article>)}</div> : <p className="emptyState">Pendiente de revisión y primera derivación desde la oficina de registro.</p>}</section>}
+
+          {detailTab === "historial" && <section className="routeSection"><h3>Historial del trámite</h3><div className="routeTimeline">{selected.events.map((item) => <article key={item.id}><i /><div><strong>{item.title}</strong><span>{prettyDate(item.createdAt)}{item.actorName ? ` · ${item.actorName}` : ""}</span>{item.description && <p>{item.description}</p>}<small>{item.unit || "Sistema"} · {item.public ? "Visible al ciudadano" : "Uso interno"}</small></div></article>)}</div></section>}
+          {detailTab === "documentos" && <section className="routeSection"><h3>Documentos adjuntos</h3>{selected.attachments.length ? <div className="attachmentList">{selected.attachments.map((file) => <button key={file.id} onClick={() => downloadAttachment(file)}><span><UiIcon name="document" size={18} /></span><div><strong>{file.name}</strong><small>{Math.ceil(file.size / 1024)} KB · {file.public ? "Público" : "Interno"}</small></div><b>Descargar</b></button>)}</div> : <p className="emptyState">Aún no hay documentos adjuntos.</p>}{canWork && access.hasPermission("sigem.routes.update") ? <form className="attachmentForm" onSubmit={uploadAttachment}><input type="file" name="file" required accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" />{!selectedIsInternal && <label><input type="checkbox" name="public" /> Visible en seguimiento ciudadano</label>}<button className="primaryAction" disabled={submitting}>Adjuntar</button></form> : null}</section>}
           <RouteTrackingPanel key={selected.id} route={selected} onOpen={(id) => void openDetail(id)} />
-          <section className="routeSection"><div className="routeSectionTitle"><div><span>RECORRIDO</span><h3>Recepciones y derivaciones</h3></div><b>{selected.derivations.length} movimiento{selected.derivations.length === 1 ? "" : "s"}</b></div>{selected.derivations.length ? <div className="routeHandoffs">{selected.derivations.map((movement, index) => <article key={movement.id}><span>{selected.derivations.length - index}</span><div><strong>{movement.originUnit || "Secretaría General"} <b>→</b> {movement.destinationUnit}</strong><small>Derivada: {prettyDate(movement.derivedAt)}{movement.receivedAt ? ` · Recibida: ${prettyDate(movement.receivedAt)}` : ""}</small>{movement.note && <p>{movement.note}</p>}</div><em className={movement.state}>{derivationStateLabel(movement.state)}</em></article>)}</div> : <p className="emptyState">Pendiente de revisión y primera derivación desde la oficina de registro.</p>}</section>
-          <details className="routeSection routeHistoryDisclosure"><summary>Historial del trámite <span>{selected.events.length} registros</span></summary><div className="routeTimeline">{selected.events.map((item) => <article key={item.id}><i /><div><strong>{item.title}</strong><span>{prettyDate(item.createdAt)}{item.actorName ? ` · ${item.actorName}` : ""}</span>{item.description && <p>{item.description}</p>}<small>{item.unit || "Sistema"} · {item.public ? "Visible al ciudadano" : "Uso interno"}</small></div></article>)}</div></details>
-          <section className="routeSection"><h3>Documentos adjuntos</h3>{selected.attachments.length ? <div className="attachmentList">{selected.attachments.map((file) => <button key={file.id} onClick={() => downloadAttachment(file)}><span><UiIcon name="document" size={18} /></span><div><strong>{file.name}</strong><small>{Math.ceil(file.size / 1024)} KB · {file.public ? "Público" : "Interno"}</small></div><b>Descargar</b></button>)}</div> : <p className="emptyState">Aún no hay documentos adjuntos.</p>}{canWork && access.hasPermission("sigem.routes.update") ? <form className="attachmentForm" onSubmit={uploadAttachment}><input type="file" name="file" required accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" />{!selectedIsInternal && <label><input type="checkbox" name="public" /> Visible en seguimiento ciudadano</label>}<button className="primaryAction" disabled={submitting}>Adjuntar</button></form> : null}</section>
         </div>
-        <aside className="routeActions"><div className="routeActionHeading"><span>{state === "derivado" ? "PASO 1" : isInitialReview ? "REVISIÓN Y ORDEN" : activeForDerivation.has(state) ? "PASO 2" : "EXPEDIENTE"}</span><h3>{allowedActions.length ? actionTitle : "Consulta del expediente"}</h3><p hidden={!allowedActions.length}>{action === "receive" ? "Confirma que tu unidad tiene físicamente la documentación." : action === "derive" ? isInitialReview ? "Revisa la solicitud e indica el destino y la instrucción de la primera derivación." : "Selecciona el siguiente destino e indica la instrucción." : "Registra la actuación realizada sobre el trámite."}</p></div>{allowedActions.length ? <form key={`${selected.id}-${action}`} onSubmit={submitAction}><fieldset disabled={submitting}>{allowedActions.length > 1 && <label>Operación<select value={action} onChange={(event) => setAction(event.target.value)}>{allowedActions.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}</select></label>}{action === "derive" && <label>Unidad de destino<select name="destinationUnitId" required defaultValue=""><option value="" disabled>Selecciona una unidad</option>{selected.units.filter((unit) => unit.id !== selected.currentUnitId).map((unit) => <option value={unit.id} key={unit.id}>{unit.name}</option>)}</select></label>}{action === "deadline" && <label>Nueva fecha límite<input name="dueAt" type="date" required /></label>}<label>{action === "derive" ? "Instrucción" : action === "receive" ? "Observación (opcional)" : "Detalle"}<textarea name="description" rows={4} required={descriptionRequired} minLength={descriptionRequired ? 5 : undefined} placeholder={action === "derive" ? "Ej.: Proceder, emitir informe y seguir trámite" : action === "receive" ? "Estado de la documentación recibida" : "Describe la actuación, instrucción o resultado"} /></label>{!selectedIsInternal && !["receive", "derive", "deadline", "archive", "reopen"].includes(action) && <label className="inlineCheck"><input type="checkbox" name="public" defaultChecked={action === "close"} /> Mostrar este movimiento al ciudadano</label>}<button className="primaryAction routeSubmitAction" disabled={submitting}>{submitting ? "Guardando…" : action === "receive" ? "Confirmar recepción" : action === "derive" ? isInitialReview ? "Registrar primera derivación →" : "Derivar trámite →" : "Guardar movimiento"}</button></fieldset></form> : <p className="emptyState">{hasCurrentUnitAccess ? "No hay acciones disponibles para este estado." : "Este expediente ya está en otra unidad. Puedes consultar su historial, pero solamente la unidad actual puede modificarlo."}</p>}<div className="routeContact"><h4>{selectedIsInternal ? "Origen interno" : "Datos del remitente"}</h4><span>{selected.sender}</span>{selected.senderPhone && <span>Teléfono: {selected.senderPhone}</span>}{selected.senderEmail && <span>{selected.senderEmail}</span>}</div></aside>
+        <aside className="routeActions"><div className="routeActionHeading"><span>SIGUIENTE PASO</span><h3>{allowedActions.length ? actionTitle : "Consulta del expediente"}</h3><p hidden={!allowedActions.length}>{action === "receive" ? "Confirma que tu unidad tiene físicamente la documentación." : action === "derive" ? isInitialReview ? "Revisa la solicitud e indica el destino y la instrucción de la primera derivación." : "Selecciona el siguiente destino e indica la instrucción." : "Registra la actuación realizada sobre el trámite."}</p></div>{allowedActions.length ? <form key={`${selected.id}-${action}`} onSubmit={submitAction}><fieldset disabled={submitting}>{allowedActions.length > 1 && <label>Acción<select value={action} onChange={(event) => setAction(event.target.value)}>{allowedActions.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}</select></label>}{action === "derive" && <label>Unidad de destino<select name="destinationUnitId" required defaultValue=""><option value="" disabled>Selecciona una unidad</option>{selected.units.filter((unit) => unit.id !== selected.currentUnitId).map((unit) => <option value={unit.id} key={unit.id}>{unit.name}</option>)}</select></label>}{action === "deadline" && <label>Nueva fecha límite<input name="dueAt" type="date" required /></label>}<label>{action === "derive" ? "Instrucción" : action === "receive" ? "Nota de recepción" : "Detalle"}<textarea name="description" rows={3} required={descriptionRequired} minLength={descriptionRequired ? 5 : undefined} placeholder={action === "derive" ? "Ej.: Proceder, emitir informe y seguir trámite" : action === "receive" ? "Estado de la documentación recibida" : "Describe la actuación, instrucción o resultado"} /></label>{!selectedIsInternal && !["receive", "derive", "deadline", "archive", "reopen"].includes(action) && <label className="inlineCheck"><input type="checkbox" name="public" defaultChecked={action === "close"} /> Mostrar este movimiento al ciudadano</label>}<button className="primaryAction routeSubmitAction" disabled={submitting}>{submitting ? "Guardando…" : action === "receive" ? "Confirmar recepción" : action === "derive" ? isInitialReview ? "Derivar expediente" : "Derivar expediente" : "Guardar"}</button></fieldset></form> : <p className="emptyState">{hasCurrentUnitAccess ? "No hay acciones disponibles para este estado." : "Este expediente ya está en otra unidad. Puedes consultar su historial, pero solamente la unidad actual puede modificarlo."}</p>}<div className="routeContact"><h4>{selectedIsInternal ? "Origen interno" : "Datos del remitente"}</h4><span>{selected.sender}</span>{selected.senderPhone && <span>Teléfono: {selected.senderPhone}</span>}{selected.senderEmail && <span>{selected.senderEmail}</span>}</div></aside>
       </div>
       <RoutePrintSheet route={selected} qrDataUrl={qrDataUrl} />
     </section></div>}
   </section>;
 }
 
-export function RouteCreateModal({ mode, close, succeed, createdCode, onOpenAgenda }: { mode: "form" | "success"; close: () => void; succeed: (code: string) => void; createdCode: string; onOpenAgenda?: () => void }) {
+export function RouteCreateModal({ mode, close, succeed, createdCode, onOpenAgenda }: { mode: "form" | "success"; close: () => void; succeed: (code: string, id?: string) => void; createdCode: string; onOpenAgenda?: () => void }) {
   const access = useAccess();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const { options, error: optionsError } = useRouteRegistration();
   const [requestingUnitId, setRequestingUnitId] = useState("");
+  const dialogRef = useRef<HTMLFormElement>(null);
+  const [attachmentName, setAttachmentName] = useState("");
+  useRouteDialog(dialogRef, mode === "form", close, submitting);
   const [createdItem, setCreatedItem] = useState<{ id: string; code: string } | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (createdItem) { succeed(createdItem.code); return; }
+    if (createdItem) { succeed(createdItem.code, createdItem.id); return; }
+    const chosenFile = new FormData(event.currentTarget).get("file");
+    if (chosenFile instanceof File && chosenFile.size > 3 * 1024 * 1024) { setError("El documento debe pesar como máximo 3 MB."); return; }
     setSubmitting(true);
     setError("");
     const formElement = event.currentTarget;
@@ -383,7 +406,7 @@ export function RouteCreateModal({ mode, close, succeed, createdCode, onOpenAgen
         const uploadData = (await uploadResponse.json()) as { error?: string };
         if (!uploadResponse.ok) throw new Error(`La hoja fue creada, pero el adjunto falló: ${uploadData.error || "revisa el archivo"}.`);
       }
-      succeed(data.item.code);
+      succeed(data.item.code, data.item.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "No se pudo registrar la hoja de ruta.");
     } finally {
@@ -391,23 +414,23 @@ export function RouteCreateModal({ mode, close, succeed, createdCode, onOpenAgen
     }
   }
 
-  return <div className="modalBackdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
-    {mode === "success" ? <section className="routeModal successModal" role="dialog" aria-modal="true" aria-labelledby="success-title"><div className="successMark">✓</div><h2 id="success-title">Hoja de ruta registrada</h2><p>Se creó el expediente <strong>{createdCode}</strong> en {options?.units.find((unit) => unit.id === options.registrar?.unitId)?.name ?? "la oficina de registro"}. Quedó <b>listo para derivar</b> después de la revisión de Secretaría.</p><button className="primaryAction" onClick={close}>Ver pendientes de derivar</button></section>
-      : <form className="routeModal" onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="route-title">
-        <header className="modalHeader"><div><span>SECRETARÍA GENERAL · REGISTRO</span><h2 id="route-title">Nueva hoja de ruta</h2><p>Registra la solicitud y deriva el expediente al área que corresponda.</p></div><button type="button" onClick={close} aria-label="Cerrar">×</button></header>
-
-        {optionsError && <p className="formError">{optionsError}</p>}
-        {onOpenAgenda && <button type="button" className="routeAgendaShortcut" onClick={onOpenAgenda}><UiIcon name="calendar" size={17} />Registrar invitación o audiencia en Agenda →</button>}
-        <label>Remitente<input name="remitente" required maxLength={220} placeholder="Unidad, servidor público, persona o institución" /></label>
-        <label>Unidad solicitante (opcional)<select value={requestingUnitId} onChange={(event) => setRequestingUnitId(event.target.value)}><option value="">Sin unidad asociada</option>{options?.units.map((unit) => <option value={unit.id} key={unit.id}>{unit.name}</option>)}</select></label>
-        <label>Dirigido a<input name="consignatario" required maxLength={220} placeholder="Ej.: Alcalde Municipal o Secretario Municipal" /><small className="fieldHelp">Indica a quién está dirigido el documento; esto no genera una derivación.</small></label>
-        <label>Asunto<input name="asunto" required maxLength={300} placeholder="Resumen principal del trámite" /></label>
-        <label>Prioridad<select name="prioridad" defaultValue="normal"><option value="baja">Baja</option><option value="normal">Normal</option><option value="alta">Alta</option><option value="urgente">Urgente</option></select></label>
-        <details className="routeOptionalRelation"><summary>Relacionar con otra hoja de ruta</summary><label>Código de la hoja relacionada<input name="parentRouteCode" maxLength={24} placeholder="HR-2026-00001" /></label></details>
-        <label>Documento inicial (opcional)<input name="file" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" /></label>
-        <p className="routeRegistrationNote">Se registrará en {options?.units.find((unit) => unit.id === options.registrar?.unitId)?.name ?? "tu oficina"}. La primera derivación se realiza desde <strong>En gestión</strong>.</p>
-        {error && <p className="formError" role="alert">{error}</p>}{createdItem && <p>La hoja {createdItem.code} ya está registrada. Puedes continuar y adjuntar el documento desde su expediente.</p>}
-        <div className="modalActions"><button type="button" onClick={close}>Cancelar</button><button className="primaryAction" type="submit" disabled={submitting || !options?.registrar}>{submitting ? "Registrando…" : createdItem ? "Continuar al expediente" : "Registrar hoja de ruta →"}</button></div>
+  return <div className="modalBackdrop routeCreateBackdrop" role="presentation" onMouseDown={(event) => { if (!submitting && event.target === event.currentTarget) close(); }}>
+    {mode === "success" ? <section className="routeModal successModal" role="dialog" aria-modal="true" aria-labelledby="success-title"><div className="successMark">✓</div><h2 id="success-title">Hoja registrada</h2><p>{createdCode}</p><button className="primaryAction" onClick={close}>Volver a la bandeja</button></section>
+      : <form ref={dialogRef} className="routeModal routeCreateDialog" onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="route-title">
+        <header className="routeCreateHeader"><div><span>GESTIÓN DOCUMENTAL</span><h2 id="route-title">Nueva hoja de ruta</h2></div><button type="button" onClick={close} disabled={submitting} aria-label="Cerrar registro">×</button></header>
+        <div className="routeCreateBody">
+          {optionsError && <p className="formError" role="alert">{optionsError}</p>}
+          <label className="routeSubjectLabel">Asunto<textarea data-initial-focus name="asunto" required maxLength={300} rows={2} placeholder="¿Qué se solicita?" disabled={submitting} /></label>
+          <div className="routeCreateGrid"><label>Remitente<input name="remitente" required maxLength={220} placeholder="Unidad o persona" disabled={submitting} /></label><label>Dirigido a<input name="consignatario" required maxLength={220} placeholder="Autoridad o destinatario" disabled={submitting} /></label></div>
+          <details className="routeAdditionalFields"><summary><span>Información adicional</span><small>Prioridad, unidad y documentos</small><UiIcon name="chevron" size={16} /></summary><div>
+            <div className="routeCreateGrid"><label>Unidad solicitante<select value={requestingUnitId} onChange={(event) => setRequestingUnitId(event.target.value)} disabled={submitting}><option value="">Sin unidad asociada</option>{options?.units.map((unit) => <option value={unit.id} key={unit.id}>{unit.name}</option>)}</select></label><label>Prioridad<select name="prioridad" defaultValue="normal" disabled={submitting}><option value="baja">Baja</option><option value="normal">Normal</option><option value="alta">Alta</option><option value="urgente">Urgente</option></select></label></div>
+            <label>Hoja relacionada<input name="parentRouteCode" maxLength={24} placeholder="Código HR, si corresponde" disabled={submitting} /></label>
+            <label className="routeFilePicker"><UiIcon name="document" size={22} /><span><strong>{attachmentName || "Adjuntar documento"}</strong><small>PDF, Word, Excel o imagen · Hasta 3 MB</small></span><input name="file" type="file" disabled={submitting} aria-label="Adjuntar documento inicial" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" onChange={(event) => { const file = event.target.files?.[0]; setAttachmentName(file?.name ?? ""); setError(file && file.size > 3 * 1024 * 1024 ? "El documento debe pesar como máximo 3 MB." : ""); }} /></label>
+          </div></details>
+          {onOpenAgenda && <button type="button" className="routeAgendaLink" onClick={onOpenAgenda} disabled={submitting}><UiIcon name="calendar" size={16} />Invitaciones y audiencias <span>Abrir agenda ↗</span></button>}
+          {error && <p className="formError" role="alert">{error}</p>}{createdItem && <p className="routeSharingHelp">La hoja {createdItem.code} ya fue registrada. Continúa para abrirla.</p>}
+        </div>
+        <footer className="routeCreateFooter"><span>Código generado automáticamente</span><div><button type="button" onClick={close} disabled={submitting}>Cancelar</button><button className="primaryAction" type="submit" disabled={submitting || !options?.registrar}>{submitting ? "Registrando…" : createdItem ? "Abrir hoja" : "Registrar hoja"}<UiIcon name="chevron" size={16} /></button></div></footer>
       </form>}
   </div>;
 }

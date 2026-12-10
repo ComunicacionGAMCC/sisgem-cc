@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useAccess } from "./access";
+import { UiIcon } from "./ui-icons";
 import type { RouteDetail } from "./hojas-ruta";
 
 export type RegistrationOptions = {
@@ -48,7 +49,7 @@ export function RouteTrackingPanel({ route, onOpen }: { route: RouteDetail; onOp
   }
   const process = route.process;
   if (!options?.registrar && !process?.requestingUnitName && !process?.parent && !process?.related.length) return null;
-  return <section className="routeSection routeTrackingSection">
+  return <details className="routeSection routeTrackingSection"><summary>Consulta y vínculos<UiIcon name="chevron" size={14} /></summary><div className="routeTrackingContent">
     {process?.requestingUnitName && <p className="routeProcessUnit">Unidad solicitante · <strong>{process.requestingUnitName}</strong></p>}
     {process?.parent && <button className="routeLinkedButton" type="button" onClick={() => onOpen(process.parent!.id)}>Hoja relacionada · {process.parent.code} →</button>}
     {process?.related.map((item) => <button className="routeLinkedButton" key={item.id} type="button" onClick={() => onOpen(item.id)}>Hoja relacionada · {item.code} →</button>)}
@@ -57,5 +58,5 @@ export function RouteTrackingPanel({ route, onOpen }: { route: RouteDetail; onOp
     {active && !code && <p className="routeSharingHelp">Consulta habilitada. Genera otro código si necesitas reemplazar el entregado.</p>}
     {code && <div className="routeSharedCode"><label>Código para entregar al interesado<input readOnly value={code} onFocus={(event) => event.target.select()} /></label><button type="button" onClick={async () => { try { await navigator.clipboard.writeText(code); setCopied(true); } catch { setError("Selecciona el código y cópialo manualmente."); } }}>{copied ? "Copiado" : "Copiar código"}</button><a href={`/?codigo=${encodeURIComponent(code)}#seguimiento`} target="_blank" rel="noreferrer">Abrir consulta ↗</a></div>}</>}
     {error && <p className="formError" role="alert">{error}</p>}
-  </section>;
+  </div></details>;
 }
