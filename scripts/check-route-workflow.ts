@@ -1,14 +1,13 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { config } from "dotenv";
 import { eq } from "drizzle-orm";
 import {
   crearHojaDeRuta,
   gestionarHojaRuta,
-  guardarAdjuntoHojaRuta,
-  obtenerAdjuntoPublico,
   obtenerDetalleHojaRuta,
   obtenerSeguimiento,
 } from "../db/hojas-ruta";
+import { MUNICIPAL_ADDRESSEE } from "../lib/route-registration";
 import { getDb } from "../db/index";
 import { auditoria, derivaciones, hojasDeRuta, solicitantes, unidades } from "../db/schema";
 
@@ -24,7 +23,6 @@ if (!secretariaGeneral || !destinationUnit) throw new Error("Se necesitan Secret
 
 let routeId = "";
 let applicantId = "";
-let attachmentId = "";
 try {
   const created = await crearHojaDeRuta({ remitente: sender, consignatario: "Alcalde Municipal", asunto: "Validación integral temporal", telefono: "70000000" }, actor);
   if (!created) throw new Error("No se pudo crear el expediente temporal.");
@@ -37,7 +35,7 @@ try {
   }).from(hojasDeRuta).where(eq(hojasDeRuta.id, routeId));
   if (!row) throw new Error("La hoja temporal no quedó persistida.");
   applicantId = row.applicantId;
-  if (row.state !== "recibido" || row.currentUnitId !== secretariaGeneral.id || row.consignee !== "Alcalde Municipal") {
+  if (row.state !== "recibido" || row.currentUnitId !== secretariaGeneral.id || row.consignee !== MUNICIPAL_ADDRESSEE) {
     throw new Error("El registro inicial no quedó recibido en Secretaría General con su consignatario.");
   }
   const initialDerivations = await db.select({ id: derivaciones.id }).from(derivaciones).where(eq(derivaciones.hojaRutaId, routeId));
@@ -58,38 +56,26 @@ try {
   await assertRejected(
     "recibir dos veces",
     gestionarHojaRuta(routeId, { type: "receive", note: "Recepción duplicada" }, actor, null),
-    /ya fue recibida|pendiente de recepción/i,
+    /ya fue recibida|pendiente de recepción|estado actual/i,
   );
   await gestionarHojaRuta(routeId, { type: "act", title: "Informe revisado", detail: "Se revisó la documentación presentada.", public: true }, actor, null);
   await gestionarHojaRuta(routeId, { type: "deadline", dueAt: "2026-12-31", detail: "Plazo de validación" }, actor, null);
   await gestionarHojaRuta(routeId, { type: "derive", destinationUnitId: secretariaGeneral.id, note: "Retorno a Secretaría General para cierre" }, actor, null);
   await gestionarHojaRuta(routeId, { type: "receive", note: "Segunda unidad recibió" }, actor, null);
 
-  const bytes = Buffer.from("Documento temporal de validación SIGEM", "utf8");
-  const attached = await guardarAdjuntoHojaRuta({
-    hojaRutaId: routeId, name: "validacion.txt", mimeType: "text/plain", size: bytes.length,
-    sha256: createHash("sha256").update(bytes).digest("hex"), base64: bytes.toString("base64"),
-    public: true, actor, unitIds: null,
-  });
-  attachmentId = attached.attachments[0]?.id ?? "";
-  if (!attachmentId) throw new Error("No se persistió el documento adjunto.");
-
   await gestionarHojaRuta(routeId, { type: "close", detail: "Respuesta final de validación.", public: true }, actor, null);
   await gestionarHojaRuta(routeId, { type: "archive", detail: "Archivo de validación" }, actor, null);
   const archived = await obtenerDetalleHojaRuta(routeId, null);
-  if (archived.state !== "archivado" || archived.derivations.length < 2 || archived.attachments.length !== 1) throw new Error("El expediente no completó el flujo esperado.");
+  if (archived.state !== "archivado" || archived.derivations.length < 2 || archived.attachments.length !== 0) throw new Error("El expediente no completó el flujo esperado.");
 
   const publicTracking = await obtenerSeguimiento(created.code);
-  if (!publicTracking?.attachments.length) throw new Error("El documento público no aparece en el seguimiento ciudadano.");
-  const downloaded = await obtenerAdjuntoPublico(created.code, attachmentId);
-  if (Buffer.from(downloaded.base64, "base64").toString("utf8") !== bytes.toString("utf8")) throw new Error("El documento descargado no coincide.");
+  if (publicTracking) throw new Error("El expediente interno no debe ser público por su código HR.");
 
   const reopened = await gestionarHojaRuta(routeId, { type: "reopen", detail: "Reapertura controlada de validación" }, actor, null);
   if (reopened.state !== "en_proceso") throw new Error("La reapertura no actualizó el estado.");
-  console.log("Validación integral correcta: registro sin derivación, primera derivación, recepción, actuación, retorno, adjunto, cierre, archivo y reapertura.");
+  console.log("Validación integral correcta: registro sin derivación, primera derivación, recepción, actuación, retorno, cierre, archivo y reapertura.");
 } finally {
   if (routeId) await db.delete(auditoria).where(eq(auditoria.entidadId, routeId));
-  if (attachmentId) await db.delete(auditoria).where(eq(auditoria.entidadId, attachmentId));
   if (routeId) await db.delete(hojasDeRuta).where(eq(hojasDeRuta.id, routeId));
   if (applicantId) await db.delete(solicitantes).where(eq(solicitantes.id, applicantId));
   await db.delete(solicitantes).where(eq(solicitantes.nombre, sender));

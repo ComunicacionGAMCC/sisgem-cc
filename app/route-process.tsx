@@ -3,10 +3,12 @@ import { useEffect, useState } from "react";
 import { useAccess } from "./access";
 import { UiIcon } from "./ui-icons";
 import type { RouteDetail } from "./hojas-ruta";
+import type { RouteStaff } from "../lib/route-registration";
 
 export type RegistrationOptions = {
   registrar: { office: string; displayName: string; unitId: string } | null;
   units: Array<{ id: string; name: string; code: string }>;
+  staff: RouteStaff[];
 };
 export function useRouteRegistration() {
   const { session } = useAccess();

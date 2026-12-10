@@ -58,15 +58,15 @@ test("implements the complete auditable route workflow", async () => {
     assert.match(service, new RegExp(`action\\.type === "${action}"`));
   }
   assert.match(ui, /Historial del trámite/);
-  assert.match(ui, /Documentos adjuntos/);
-  assert.match(ui, /Visible en seguimiento ciudadano/);
+  assert.doesNotMatch(ui, /type="file"/);
+
   assert.doesNotMatch(ui, /name="filePublic"/);
   assert.match(listApi, /normalizeRouteRegistration/);
   assert.match(service, /ne\(hojasDeRuta\.tipo, "comunicacion_interna"\)/);
   assert.match(service, /eventPublic = hoja\.type !== "comunicacion_interna" && eventPublic/);
-  assert.match(service, /attachmentPublic = hoja\.type !== "comunicacion_interna" && input\.public/);
+
   assert.match(actionApi, /authorizeRequest/);
-  assert.match(attachmentApi, /maximumSize = 3 \* 1024 \* 1024/);
+  assert.match(attachmentApi, /La carga de documentos no está habilitada/);
   assert.match(publicAttachmentApi, /obtenerAdjuntoPublico/);
   assert.match(schema, /"hojas_ruta_adjuntos"/);
   assert.match(migration, /CREATE TABLE "hojas_ruta_adjuntos"/);

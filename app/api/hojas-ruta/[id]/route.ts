@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { derivationInstruction } from "../../../../lib/route-instructions";
 import {
   type AccionHojaRuta,
   gestionarHojaRuta,
@@ -69,11 +70,15 @@ export async function POST(
       action = { type, note: cleanText(body.note, 500) };
     } else if (type === "derive") {
       const destinationUnitId = cleanText(body.destinationUnitId, 36);
-      const note = cleanText(body.note, 1_000);
+      let note: string;
+      try { note = derivationInstruction(body.instruction, body.otherInstruction); }
+      catch (error) { return NextResponse.json({ error: (error as Error).message }, { status: 400 }); }
+      const destinationStaffId = body.destinationStaffId === undefined ? undefined : Number(body.destinationStaffId);
+      if (destinationStaffId !== undefined && (!Number.isSafeInteger(destinationStaffId) || destinationStaffId < 1)) return NextResponse.json({ error: "Selecciona un destinatario válido." }, { status: 400 });
       if (!uuidPattern.test(destinationUnitId) || note.length < 5) {
         return NextResponse.json({ error: "Selecciona la unidad de destino e indica el motivo de la derivación." }, { status: 400 });
       }
-      action = { type, destinationUnitId, note };
+      action = { type, destinationUnitId, destinationStaffId, note };
     } else if (type === "act") {
       const title = cleanText(body.title, 220);
       if (title.length < 3 || detail.length < 3) {

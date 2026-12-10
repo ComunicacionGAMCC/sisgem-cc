@@ -1,5 +1,6 @@
 import { eq, inArray } from "drizzle-orm";
 import { getDb } from "./index";
+import { routeStaffDirectory } from "./route-directory";
 import { contrataciones, hojasDeRuta, routeProcesses, routeRegistrars, unidades } from "./schema";
 
 export async function routeRegistrar(userId: string) {
@@ -10,8 +11,11 @@ export async function routeRegistrar(userId: string) {
 export async function routeRegistrationOptions(userId: string) {
   const db = getDb();
   const registrar = await routeRegistrar(userId);
-  const units = await db.select({ id: unidades.id, name: unidades.nombre, code: unidades.codigo }).from(unidades).where(eq(unidades.activa, true));
-  return { registrar, units };
+  const [units, staff] = await Promise.all([
+    db.select({ id: unidades.id, name: unidades.nombre, code: unidades.codigo }).from(unidades).where(eq(unidades.activa, true)),
+    routeStaffDirectory(),
+  ]);
+  return { registrar, units, staff };
 }
 
 export async function getRouteProcess(routeId: string) {

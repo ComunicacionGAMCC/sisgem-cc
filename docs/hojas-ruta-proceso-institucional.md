@@ -9,14 +9,22 @@ visibles de pago, contratación, trámite general, audiencia o solicitud externa
 - Registro exclusivo por las dos secretarias habilitadas en `hojas_ruta_registradores`.
 - Clairol Lia Paiva está vinculada a Gabinete/Secretaría General. Tania Zupayave
   queda pendiente de cuenta individual en Secretaría Municipal/RPA.
-- Remitente, destinatario, asunto, prioridad y documento inicial opcional.
+- Asunto compacto y destinatario fijo: JOHAN BERGEN FRIESEN ALCALDE MUNICIPAL.
+- Remitentes sugeridos desde el personal activo de RR. HH.; se conserva la escritura
+  manual para remitentes que no pertenezcan a la planilla.
+- La información adicional se muestra abierta al iniciar el registro.
+- Sin carga de archivos ni pestaña Documentos en esta etapa; el servidor rechaza altas de adjuntos.
 - Unidad solicitante opcional para conservar consulta de la unidad de origen.
 - Relación opcional con otra hoja de ruta; no exige certificación, conformidad
   ni una categoría de pago para registrar la nueva solicitud.
-- Registro interno por defecto. Los documentos iniciales no se publican.
+- Registro interno por defecto.
 - No se inventan fechas límite por prioridad: los plazos se registran cuando corresponda.
 - Secretaría revisa e instruye la primera derivación al área pertinente.
+- El destino se elige buscando una dirección o unidad. Se puede indicar una persona
+  activa de esa unidad, o la recepción institucional cuando no hay personal cargado.
 - La unidad destinataria confirma la recepción física antes de gestionar o derivar.
+  Se distinguen el destinatario previsto y el usuario que realmente confirmó.
+- Instrucciones: PROCEDER, EMITIR INFORME, SEGUIR TRÁMITE u OTRO con detalle.
 - Recepciones, instrucciones, actuaciones, observaciones, cierre, archivo y
   reapertura conservan usuario, unidad y fecha en el historial.
 - Las hojas no imponen etapas de contratación ni de pago. El módulo de

@@ -178,6 +178,10 @@ export const derivaciones = pgTable(
     recibidoPorId: uuid("recibido_por_id").references(() => funcionarios.id, {
       onDelete: "set null",
     }),
+    destinatarioPersonalId: integer("destinatario_personal_id").references(() => rrhhPersonal.id, { onDelete: "set null" }),
+    destinatarioNombre: varchar("destinatario_nombre", { length: 300 }),
+    destinatarioCargo: varchar("destinatario_cargo", { length: 240 }),
+    recibidoPorNombre: varchar("recibido_por_nombre", { length: 220 }),
     estado: estadoDerivacion("estado").default("pendiente").notNull(),
     nota: text("nota"),
     derivadoAt: timestamp("derivado_at", { withTimezone: true }).defaultNow().notNull(),

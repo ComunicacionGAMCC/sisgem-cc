@@ -1,3 +1,5 @@
+import { routeStaffDirectory } from "./route-directory";
+import { MUNICIPAL_ADDRESSEE } from "../lib/route-registration";
 import { routeTrackingEnabled } from "./route-tracking";
 import { randomUUID } from "node:crypto";
 import { getRouteProcess } from "./route-processes";
@@ -29,6 +31,7 @@ export type NuevaHojaRuta = {
   telefono?: string;
   email?: string;
   requestingUnitId?: string;
+  senderStaffId?: number;
   parentRouteCode?: string;
 };
 
@@ -39,7 +42,7 @@ export type ActorHojaRuta = {
 
 export type AccionHojaRuta =
   | { type: "receive"; note?: string }
-  | { type: "derive"; destinationUnitId: string; note: string }
+  | { type: "derive"; destinationUnitId: string; destinationStaffId?: number; note: string }
   | { type: "act"; title: string; detail: string; public: boolean }
   | { type: "observe"; detail: string; public: boolean }
   | { type: "deadline"; dueAt: string; detail?: string }
@@ -188,16 +191,7 @@ export async function obtenerSeguimiento(codigo: string) {
     .leftJoin(unidades, eq(eventosSeguimiento.unidadId, unidades.id))
     .where(and(eq(eventosSeguimiento.hojaRutaId, hoja.id), eq(eventosSeguimiento.publico, true)))
     .orderBy(eventosSeguimiento.createdAt);
-  const adjuntos = await db.select({
-    id: hojasRutaAdjuntos.id,
-    name: hojasRutaAdjuntos.nombre,
-    mimeType: hojasRutaAdjuntos.tipoMime,
-    size: hojasRutaAdjuntos.tamanoBytes,
-    createdAt: hojasRutaAdjuntos.createdAt,
-  }).from(hojasRutaAdjuntos).where(and(
-    eq(hojasRutaAdjuntos.hojaRutaId, hoja.id),
-    eq(hojasRutaAdjuntos.publico, true),
-  )).orderBy(hojasRutaAdjuntos.createdAt);
+
 
   return {
     ...hoja,
@@ -210,7 +204,7 @@ export async function obtenerSeguimiento(codigo: string) {
       status: estadoEtiquetas[evento.state],
       createdAt: evento.createdAt.toISOString(),
     })),
-    attachments: adjuntos.map((adjunto) => ({ ...adjunto, createdAt: adjunto.createdAt.toISOString() })),
+    attachments: [],
   };
 }
 
@@ -265,7 +259,10 @@ export async function crearHojaDeRuta(input: NuevaHojaRuta, actor?: ActorHojaRut
   }
 
   const purpose = "general";
-  const requestingUnitId = input.requestingUnitId || null;
+  const sender = input.senderStaffId ? (await routeStaffDirectory()).find((person) => person.id === input.senderStaffId) : undefined;
+  if (input.senderStaffId && !sender) throw new Error("El remitente seleccionado no está activo en la planilla.");
+  const senderName = sender ? `${sender.firstNames} ${sender.lastNames}` : input.remitente.trim();
+  const requestingUnitId = input.requestingUnitId || sender?.unitId || null;
   let parentRouteId: string | null = null;
   if (requestingUnitId) {
     const [unit] = await db.select({ id: unidades.id }).from(unidades).where(and(eq(unidades.id, requestingUnitId), eq(unidades.activa, true)));
@@ -278,14 +275,14 @@ export async function crearHojaDeRuta(input: NuevaHojaRuta, actor?: ActorHojaRut
   }
   const solicitanteId = randomUUID();
   const codigo = await siguienteCodigo();
-  const hoja = { id: randomUUID(), codigo, consignatario: input.consignatario.trim(), prioridad: input.prioridad ?? "normal" };
+  const hoja = { id: randomUUID(), codigo, consignatario: MUNICIPAL_ADDRESSEE, prioridad: input.prioridad ?? "normal" };
   const fechaLimite = null;
   const statements = [
-    db.insert(solicitantes).values({ id: solicitanteId, tipo: "persona", nombre: input.remitente.trim(), telefono: null, email: null }),
+    db.insert(solicitantes).values({ id: solicitanteId, tipo: "persona", nombre: senderName, telefono: null, email: null }),
     db.insert(hojasDeRuta).values({ ...hoja, tipo, asunto: input.asunto.trim(), prioridad: input.prioridad ?? "normal", estado: "recibido", solicitanteId, unidadActualId: secretariaGeneral.id, fechaLimite }),
     ...(actor && registration ? [db.insert(routeProcesses).values({ routeId: hoja.id, purpose, requestingUnitId, registrationUnitId: secretariaGeneral.id, registeredBy: actor.userId, parentRouteId, stage: "registro", reference: "" })] : []),
     db.insert(eventosSeguimiento).values({ hojaRutaId: hoja.id, estado: "recibido", titulo: "Solicitud registrada", descripcion: "Secretaría registró y recibió la solicitud. Pendiente de revisión y primera derivación.", unidadId: secretariaGeneral.id, actorUsuarioId: actor?.userId ?? null, actorNombre: actor?.name ?? null, publico: false }),
-    db.insert(auditoria).values({ entidad: "hoja_de_ruta", entidadId: hoja.id, accion: "crear", detalle: { codigo, purpose, requestingUnitId, parentRouteId, unidadRecepcion: secretariaGeneral.codigo, consignatario: hoja.consignatario, prioridad: hoja.prioridad, actorUserId: actor?.userId, actorName: actor?.name } }),
+    db.insert(auditoria).values({ entidad: "hoja_de_ruta", entidadId: hoja.id, accion: "crear", detalle: { codigo, purpose, requestingUnitId, senderStaffId: sender?.id, parentRouteId, unidadRecepcion: secretariaGeneral.codigo, consignatario: hoja.consignatario, prioridad: hoja.prioridad, actorUserId: actor?.userId, actorName: actor?.name } }),
   ];
   await db.batch(statements as [typeof statements[number], ...typeof statements]);
 
@@ -331,7 +328,7 @@ async function verificarAccesoHojaRuta(
 export async function obtenerDetalleHojaRuta(hojaRutaId: string, unidadIds: string[] | null) {
   await verificarAccesoHojaRuta(hojaRutaId, unidadIds);
   const db = getDb();
-  const [hojas, unidadesMunicipales, eventos, movimientos, adjuntos] = await Promise.all([
+  const [hojas, unidadesMunicipales, eventos, movimientos, staff] = await Promise.all([
     db.select({
       id: hojasDeRuta.id,
       code: hojasDeRuta.codigo,
@@ -371,18 +368,7 @@ export async function obtenerDetalleHojaRuta(hojaRutaId: string, unidadIds: stri
     db.select().from(derivaciones)
       .where(eq(derivaciones.hojaRutaId, hojaRutaId))
       .orderBy(desc(derivaciones.derivadoAt)),
-    db.select({
-      id: hojasRutaAdjuntos.id,
-      eventId: hojasRutaAdjuntos.eventoId,
-      name: hojasRutaAdjuntos.nombre,
-      mimeType: hojasRutaAdjuntos.tipoMime,
-      size: hojasRutaAdjuntos.tamanoBytes,
-      public: hojasRutaAdjuntos.publico,
-      uploadedBy: hojasRutaAdjuntos.subidoPorNombre,
-      createdAt: hojasRutaAdjuntos.createdAt,
-    }).from(hojasRutaAdjuntos)
-      .where(eq(hojasRutaAdjuntos.hojaRutaId, hojaRutaId))
-      .orderBy(desc(hojasRutaAdjuntos.createdAt)),
+    routeStaffDirectory(),
   ]);
   const [hoja] = hojas;
   if (!hoja) throw new Error("La hoja de ruta no existe.");
@@ -400,6 +386,7 @@ export async function obtenerDetalleHojaRuta(hojaRutaId: string, unidadIds: stri
     process: await getRouteProcess(hojaRutaId),
     externalTrackingEnabled: await routeTrackingEnabled(hojaRutaId),
     units: unidadesMunicipales,
+    staff,
     events: eventos.map((event) => ({
       ...event,
       public: hoja.type !== "comunicacion_interna" && event.public,
@@ -415,12 +402,12 @@ export async function obtenerDetalleHojaRuta(hojaRutaId: string, unidadIds: stri
       note: movement.nota,
       derivedAt: movement.derivadoAt.toISOString(),
       receivedAt: movement.recibidoAt?.toISOString() ?? null,
+      recipientStaffId: movement.destinatarioPersonalId,
+      recipientName: movement.destinatarioNombre,
+      recipientPosition: movement.destinatarioCargo,
+      receivedByName: movement.recibidoPorNombre,
     })),
-    attachments: adjuntos.map((attachment) => ({
-      ...attachment,
-      public: hoja.type !== "comunicacion_interna" && attachment.public,
-      createdAt: attachment.createdAt.toISOString(),
-    })),
+    attachments: [],
   };
 }
 
@@ -489,7 +476,7 @@ export async function gestionarHojaRuta(
       ) {
         throw new Error("No existe una derivación pendiente de recepción para la unidad actual.");
       }
-      await tx.update(derivaciones).set({ estado: "recibida", recibidoAt: new Date() })
+      await tx.update(derivaciones).set({ estado: "recibida", recibidoAt: new Date(), recibidoPorNombre: actor.name })
         .where(and(
           eq(derivaciones.hojaRutaId, hojaRutaId),
           eq(derivaciones.unidadDestinoId, hoja.currentUnitId),
@@ -507,6 +494,8 @@ export async function gestionarHojaRuta(
         .from(unidades).where(and(eq(unidades.id, action.destinationUnitId), eq(unidades.activa, true))).limit(1);
       if (!destination) throw new Error("La unidad de destino no existe o está inactiva.");
       if (destination.id === hoja.currentUnitId) throw new Error("Selecciona una unidad de destino diferente.");
+      const recipient = action.destinationStaffId ? (await routeStaffDirectory()).find((person) => person.id === action.destinationStaffId && person.unitId === destination.id) : undefined;
+      if (action.destinationStaffId && !recipient) throw new Error("El destinatario seleccionado no pertenece a la unidad de destino o ya no está activo.");
       await tx.update(derivaciones).set({ estado: "atendida" })
         .where(and(eq(derivaciones.hojaRutaId, hojaRutaId), inArray(derivaciones.estado, ["pendiente", "recibida"])));
       await tx.insert(derivaciones).values({
@@ -515,6 +504,9 @@ export async function gestionarHojaRuta(
         unidadDestinoId: destination.id,
         estado: "pendiente",
         nota: action.note.trim(),
+        destinatarioPersonalId: recipient?.id ?? null,
+        destinatarioNombre: recipient ? `${recipient.firstNames} ${recipient.lastNames}` : `Recepción de ${destination.name}`,
+        destinatarioCargo: recipient?.position ?? null,
       });
       await tx.update(hojasDeRuta).set({
         unidadActualId: destination.id,
@@ -523,7 +515,7 @@ export async function gestionarHojaRuta(
       }).where(eq(hojasDeRuta.id, hojaRutaId));
       eventState = "derivado";
       eventTitle = `Derivada a ${destination.name}`;
-      eventDetail = action.note.trim();
+      eventDetail = `${action.note.trim()} · Recibe: ${recipient ? `${recipient.firstNames} ${recipient.lastNames}` : `Recepción de ${destination.name}`}`;
       eventPublic = true;
       eventUnitId = destination.id;
     } else if (action.type === "act") {
@@ -597,55 +589,6 @@ export async function gestionarHojaRuta(
     });
   }
   return obtenerDetalleHojaRuta(hojaRutaId, unidadIds);
-}
-
-export async function guardarAdjuntoHojaRuta(input: {
-  hojaRutaId: string;
-  name: string;
-  mimeType: string;
-  size: number;
-  sha256: string;
-  base64: string;
-  public: boolean;
-  actor: ActorHojaRuta;
-  unitIds: string[] | null;
-}) {
-  const hoja = await verificarAccesoHojaRuta(input.hojaRutaId, input.unitIds, true);
-  assertRouteTransition(hoja.state, "act");
-  const db = getDb();
-  const attachmentPublic = hoja.type !== "comunicacion_interna" && input.public;
-  const tx = db;
-  {
-    const [event] = await tx.insert(eventosSeguimiento).values({
-      hojaRutaId: input.hojaRutaId,
-      estado: hoja.state,
-      titulo: "Documento adjunto",
-      descripcion: input.name,
-      unidadId: hoja.currentUnitId,
-      actorUsuarioId: input.actor.userId,
-      actorNombre: input.actor.name,
-      publico: attachmentPublic,
-    }).returning({ id: eventosSeguimiento.id });
-    const [attachment] = await tx.insert(hojasRutaAdjuntos).values({
-      hojaRutaId: input.hojaRutaId,
-      eventoId: event.id,
-      nombre: input.name,
-      tipoMime: input.mimeType,
-      tamanoBytes: input.size,
-      sha256: input.sha256,
-      contenidoBase64: input.base64,
-      publico: attachmentPublic,
-      subidoPorUsuarioId: input.actor.userId,
-      subidoPorNombre: input.actor.name,
-    }).returning({ id: hojasRutaAdjuntos.id });
-    await tx.insert(auditoria).values({
-      entidad: "hoja_ruta_adjunto",
-      entidadId: attachment.id,
-      accion: "subir",
-      detalle: { hojaRutaId: input.hojaRutaId, name: input.name, size: input.size, sha256: input.sha256, actorUserId: input.actor.userId },
-    });
-    return obtenerDetalleHojaRuta(input.hojaRutaId, input.unitIds);
-  }
 }
 
 export async function obtenerAdjuntoHojaRuta(

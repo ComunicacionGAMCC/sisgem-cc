@@ -110,3 +110,26 @@
   .routeDetailTabs button { font-size: 12px; }
   .routeWorkflow .routeDetailGrid > div > .routeSection { padding: 20px; }
 }
+.routeCreateDialog .routeSubjectLabel textarea { min-height:52px; height:52px; font-size:16px; }
+.routeSenderPicker { margin-top:20px !important; }
+.routeFixedAddressee { display:grid; gap:7px; margin-top:18px; padding:13px 15px; background:#f3f6ef; border:1px solid #e3e9dc; border-radius:9px; }
+.routeFixedAddressee small { font-size:9px; letter-spacing:.09em; color:#8a977d; }
+.routeFixedAddressee strong { font-size:12px; line-height:1.5; font-weight:600; color:#345034; }
+.routeCurrentReceiver { color:#718867; font-size:12px; line-height:1.5; }
+.routeActions fieldset.routeDestinationPicker { gap:0; margin:0; }
+.routeDestinationPicker legend { margin-bottom:9px; font-size:12px; font-weight:500; color:#39503d; }
+.routeDestinationSearch { display:flex; align-items:center; gap:8px; padding:0 10px; border:1px solid #dfe6d9; border-radius:8px; color:#8b9c7e; }
+.routeWorkflow .routeActions .routeDestinationSearch input { border:0; min-width:0; padding:10px 0; box-shadow:none; }
+.routeDestinationOptions { max-height:190px; overflow-y:auto; margin:8px 0 0; border:1px solid #e2e8dc; border-radius:8px; }
+.routeWorkflow .routeActions .routeDestinationOptions label { display:flex; flex-direction:row; align-items:center; gap:9px; padding:11px 10px; color:#51654a; cursor:pointer; font-size:12px; border-bottom:1px solid #eef1e8; line-height:1.4; }
+.routeDestinationOptions label:last-child { border-bottom:0; }
+.routeDestinationOptions label.chosen { background:#edf4e6; color:#315635; }
+.routeWorkflow .routeActions .routeDestinationOptions input[type=radio] { width:15px; height:15px; min-height:0; padding:0; accent-color:#3b6740; flex-shrink:0; }
+.routeDestinationOptions label > span { flex:1; }
+.routeDestinationOptions label > small { font-size:9px; color:#9aa68e; }
+.routeDestinationOptions > p { padding:14px; font-size:12px; color:#8c997e; }
+.routeDeliveryPreview { display:grid; gap:5px; padding:13px; background:#f3f7ee; border-radius:8px; }
+.routeDeliveryPreview small { font-size:9px; letter-spacing:.09em; color:#93a184; }
+.routeDeliveryPreview strong { font-weight:600; color:#3c5b37; font-size:13px; }
+.routeDeliveryPreview span { font-size:11px; color:#7a8f69; line-height:1.5; }
+.routeHandoffs .routeHandoffRecipient { color:#72896b; font-size:11px; }
