@@ -1,5 +1,5 @@
-const CACHE = "gamcc-municipio-digital-v3";
-const CORE = ["/", "/manifest.webmanifest", "/marca-cuatro-canadas.png", "/escudo-gamcc.png"];
+const CACHE = "gamcc-municipio-digital-v4";
+const CORE = ["/", "/manifest.webmanifest", "/marca-cuatro-canadas.png", "/escudo-gamcc.png", "/isotipo-cuatro-canadas.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(CORE)));

@@ -1,0 +1,53 @@
+.routePrintSheet { display: none; }
+@page routeSheet { size: letter portrait; margin: 0; }
+@media print {
+  html:has(body > .routePrintSheet), body:has(> .routePrintSheet) { width: auto !important; height: auto !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; background: #fff !important; }
+  body:has(> .routePrintSheet) > :not(.routePrintSheet) { display: none !important; }
+  body > .routePrintSheet { page: routeSheet; display: grid !important; grid-template-rows: 28mm auto minmax(0, 1fr) 6mm; gap: 3mm; width: 215.9mm; height: 278.4mm; padding: 12mm; color: #23392f; background: #fff; font: 9pt/1.35 Arial, Helvetica, sans-serif; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .routePrintSheet, .routePrintSheet * { box-sizing: border-box; visibility: visible !important; }
+  .routePrintHeader { display: flex; justify-content: space-between; align-items: center; gap: 10mm; border-bottom: .45mm solid #244c3b; padding-bottom: 3mm; }
+  .routePrintBrand { display: block; width: 60mm; height: auto; max-height: 27mm; object-fit: contain; }
+  .routePrintTitle { text-align: right; }
+  .routePrintTitle > span { display: block; font-size: 6.5pt; letter-spacing: .13em; color: #606e65; }
+  .routePrintTitle h1 { margin: 1.2mm 0 .7mm; font: 26pt/1 Georgia, "Times New Roman", serif; color: #1d3d2e; letter-spacing: -.035em; }
+  .routePrintTitle strong { display: block; font-size: 12pt; letter-spacing: .06em; font-variant-numeric: tabular-nums; }
+  .routePrintTitle small { display: block; margin-top: 1mm; font-size: 7.5pt; color: #657268; }
+  .routePrintData { display: grid; grid-template-columns: 1.15fr 1fr; column-gap: 6mm; }
+  .routePrintData > div { display: grid; gap: 1mm; padding: 2.3mm 0; border-bottom: .2mm solid #d0d8d2; min-width: 0; }
+  .routePrintData small { font-size: 6.5pt; line-height: 1.2; font-weight: 600; letter-spacing: .12em; color: #626f66; }
+  .routePrintData strong { font-size: 9pt; line-height: 1.4; font-weight: 500; overflow-wrap: anywhere; }
+  .routePrintConsignee, .routePrintSubject, .routePrintLinked { grid-column: 1 / -1; }
+  .routePrintSubject { padding-top: 3mm !important; padding-bottom: 3mm !important; }
+  .routePrintSubject strong { font-size: 11pt; line-height: 1.4; font-weight: 700; color: #183b2b; }
+  .routePrintLinked { display: flex !important; align-items: center; gap: 3mm !important; }
+  .routePrintLinked strong { font-size: 8pt; }
+  .routePrintCompact .routePrintData > div { gap: .7mm; padding-top: 1.6mm; padding-bottom: 1.6mm; }
+  .routePrintCompact .routePrintData strong { font-size: 8pt; line-height: 1.3; }
+  .routePrintCompact .routePrintSubject { padding-top: 2mm !important; padding-bottom: 2mm !important; }
+  .routePrintCompact .routePrintSubject strong { font-size: 10pt; }
+  .routePrintMovements { display: grid; grid-template-rows: 6mm repeat(4, minmax(0, 1fr)); min-height: 0; }
+  .routePrintSectionTitle { font-size: 7pt; font-weight: 700; letter-spacing: .15em; align-self: center; }
+  .routePrintRow { display: grid; grid-template-columns: 42% 58%; border: .2mm solid #aab8ad; border-bottom: 0; min-height: 0; break-inside: avoid; }
+  .routePrintRow:last-child { border-bottom: .2mm solid #aab8ad; }
+  .routePrintReception, .routePrintDestination { display: flex; flex-direction: column; padding: 2.1mm 3mm; min-height: 0; }
+  .routePrintReception { border-right: .2mm solid #aab8ad; }
+  .routePrintRow h2 { display: flex; gap: 2mm; align-items: baseline; margin: 0 0 1.8mm; font-size: 8.5pt; font-weight: 600; line-height: 1; }
+  .routePrintRow h2 b { font-size: 7.5pt; font-weight: 400; color: #7d897f; }
+  .routePrintWriting { display: flex; align-items: baseline; gap: 2mm; margin-bottom: 2mm; }
+  .routePrintWriting span, .routePrintDateTime, .routePrintInstruction > span { font-size: 6.5pt; color: #59685e; }
+  .routePrintWriting i, .routePrintDateTime i { display: block; flex: 1; min-width: 0; border-bottom: .15mm solid #b6c0b8; }
+  .routePrintDateTime { display: flex; gap: 3mm; }
+  .routePrintDateTime > span { display: flex; align-items: baseline; gap: 1.5mm; flex: 1; }
+  .routePrintDateTime > span:last-child { flex: .65; }
+  .routePrintStamp { display: flex; align-items: flex-end; justify-content: center; flex: 1; min-height: 14mm; }
+  .routePrintStamp > span { min-width: 36mm; padding-top: 1mm; text-align: center; border-top: .15mm solid #aab8ad; font-size: 6pt; color: #738076; }
+  .routePrintInstruction > div { display: flex; align-items: center; justify-content: space-between; gap: 1mm; margin-top: 1.2mm; }
+  .routePrintInstruction > div > span { display: flex; align-items: center; gap: 1mm; font-size: 6.2pt; white-space: nowrap; }
+  .routePrintInstruction > div i { width: 1.9mm; height: 1.9mm; border: .18mm solid #88998c; }
+  .routePrintInstructionLine { display: block; height: 4mm; border-bottom: .15mm solid #b6c0b8; }
+  .routePrintDeriveBottom { display: grid; grid-template-columns: 1fr 35mm; align-items: end; gap: 3mm; flex: 1; }
+  .routePrintDeriveBottom .routePrintDateTime { display: grid; gap: 2mm; padding-bottom: 1mm; }
+  .routePrintDeriveBottom .routePrintStamp { min-height: 10mm; }
+  .routePrintDeriveBottom .routePrintStamp > span { min-width: 30mm; }
+  .routePrintFooter { display: flex; align-items: end; justify-content: space-between; color: #778278; font-size: 6.5pt; }
+}

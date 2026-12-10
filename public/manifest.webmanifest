@@ -9,8 +9,8 @@
   "lang": "es-BO",
   "icons": [
     {
-      "src": "/escudo-gamcc.png",
-      "sizes": "any",
+      "src": "/isotipo-cuatro-canadas.png",
+      "sizes": "1024x1024",
       "type": "image/png",
       "purpose": "any"
     }

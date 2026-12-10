@@ -14,6 +14,7 @@ import "./citizen-medical-premium.css";
 import "./access-directory.css";
 import "./agenda.css";
 import "./route-experience.css";
+import "./route-print.css";
 
 const baseMetadata: Metadata = {
   title: "Municipio Digital | Cuatro Cañadas",
@@ -21,8 +22,8 @@ const baseMetadata: Metadata = {
   applicationName: "Municipio Digital Cuatro Cañadas",
   manifest: "/manifest.webmanifest",
   icons: {
-    icon: "/escudo-gamcc.png",
-    apple: "/escudo-gamcc.png",
+    icon: [{ url: "/isotipo-cuatro-canadas.png", type: "image/png", sizes: "1024x1024" }],
+    apple: "/isotipo-cuatro-canadas.png",
   },
 };
 

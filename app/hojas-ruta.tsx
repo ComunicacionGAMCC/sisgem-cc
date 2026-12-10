@@ -1,6 +1,7 @@
 "use client";
 
-import QRCode from "qrcode";
+import { createPortal } from "react-dom";
+import { RoutePrintSheet } from "./route-print";
 import { derivationInstruction } from "../lib/route-instructions";
 import { RouteDerivationFields } from "./route-derivation";
 import { MUNICIPAL_ADDRESSEE, type RouteStaff } from "../lib/route-registration";
@@ -63,16 +64,6 @@ function prettyDate(value?: string | null) {
   return new Intl.DateTimeFormat("es-BO", { dateStyle: "medium", timeStyle: "short", timeZone: "America/La_Paz" }).format(new Date(value));
 }
 
-function printDate(value?: string | null) {
-  if (!value) return "";
-  return new Intl.DateTimeFormat("es-BO", { day: "2-digit", month: "long", year: "numeric", timeZone: "America/La_Paz" }).format(new Date(value));
-}
-
-function printTime(value?: string | null) {
-  if (!value) return "";
-  return new Intl.DateTimeFormat("es-BO", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/La_Paz" }).format(new Date(value));
-}
-
 function derivationStateLabel(state: string) {
   if (state === "pendiente") return "Pendiente de recepción";
   if (state === "recibida") return "Recibida";
@@ -82,46 +73,6 @@ function derivationStateLabel(state: string) {
 
 function preferredAction(state: string | undefined, hasPermission: (permission: string) => boolean) {
   return availableRouteActions(state ?? "", hasPermission)[0]?.value ?? "";
-}
-
-function RoutePrintSheet({ route, qrDataUrl }: { route: RouteDetail; qrDataUrl: string }) {
-  const isInternalCommunication = route.type === "comunicacion_interna";
-  const initialReception = [...route.events]
-    .reverse()
-    .find((event) => /solicitud (?:recibida|registrada)|recepci[oó]n/i.test(event.title));
-  const receivedBy = initialReception?.actorName || initialReception?.unit || "Secretaría General";
-  const contact = [route.senderPhone, route.senderEmail].filter(Boolean).join(" · ") || "Sin dato registrado";
-
-  return <article className="routePrintSheet" aria-hidden="true">
-    <header className="routePrintHeader">
-      <div className="routePrintBrand"><img src="/marca-cuatro-canadas.png" alt="Gobierno Autónomo Municipal de Cuatro Cañadas" /></div>
-      <div className="routePrintTitle"><span>GOBIERNO AUTÓNOMO MUNICIPAL DE CUATRO CAÑADAS</span><h1>HOJA DE RUTA</h1><strong>{route.code}</strong></div>
-      <div className={`routePrintQr${isInternalCommunication ? " internal" : ""}`}>{isInternalCommunication ? <span>USO<br />INTERNO</span> : qrDataUrl ? <img src={qrDataUrl} alt={`QR de seguimiento ${route.code}`} /> : <span>QR</span>}<small>{isInternalCommunication ? "ACCESO GAMCC" : "SEGUIMIENTO DIGITAL"}</small></div>
-    </header>
-
-    <section className="routePrintData">
-      <div className="routePrintReceivedAt"><small>FECHA Y HORA</small><strong>{printDate(route.createdAt)} · {printTime(route.createdAt)}</strong></div>
-      <div className="routePrintReceiver"><small>RECEPCIONADO POR</small><strong>{receivedBy}</strong></div>
-      <div className="routePrintConsignee"><small>CONSIGNATARIO</small><strong>{route.consignee || "No consignado"}</strong></div>
-      <div className="routePrintSender"><small>REMITENTE</small><strong>{route.sender}</strong></div>
-      <div className="routePrintContact"><small>CONTACTO</small><strong>{contact}</strong></div>
-      <div className="routePrintSubject"><small>ASUNTO</small><strong>{route.title}</strong></div>
-    </section>
-
-    <section className="routePrintMovements">
-      {Array.from({ length: 6 }, (_, index) => <div className="routePrintRow" key={index}>
-        <div className="routePrintReception"><h2>RECEPCIÓN <b>{String(index + 1).padStart(2, "0")}</b></h2><span>SELLO Y FIRMA DE RECEPCIÓN</span></div>
-        <div className="routePrintDestination">
-          <h2><span>DESTINO</span><i /><b>{String(index + 1).padStart(2, "0")}</b></h2>
-          <div className="routePrintInstruction"><b>INSTRUCCIÓN</b><small>Proceder, seguir trámite u otra</small></div>
-          <div className="routePrintDateTime"><p><b>FECHA</b><i /></p><p><b>HORA</b><i /></p></div>
-          <span>FIRMA</span>
-        </div>
-      </div>)}
-    </section>
-
-    <footer className="routePrintFooter"><span>{route.code}{route.process?.parent ? ` · Origen: ${route.process.parent.code}` : ""} · Documento de circulación interna</span><span>{isInternalCommunication ? "Expediente restringido a usuarios autorizados del GAMCC" : "Escanee el QR para consultar el estado público del trámite"}</span></footer>
-  </article>;
 }
 
 export function RouteWorkflowPanel({
@@ -148,7 +99,6 @@ export function RouteWorkflowPanel({
   const [notice, setNotice] = useState("");
   const [requestedAction, setAction] = useState("act");
   const [submitting, setSubmitting] = useState(false);
-  const [generatedQr, setGeneratedQr] = useState<{ code: string; dataUrl: string } | null>(null);
   const detailRequest = useRef(0);
   const detailDialog = useRef<HTMLElement>(null);
   const closeDetail = useCallback(() => setSelected(null), []);
@@ -157,26 +107,9 @@ export function RouteWorkflowPanel({
   const [sortOrder, setSortOrder] = useState("priority");
   const [page, setPage] = useState(1);
   const token = access.session?.access_token ?? "";
-  const selectedCode = selected?.code;
   const selectedIsInternal = selected?.type === "comunicacion_interna";
-  const qrDataUrl = !selectedIsInternal && generatedQr && generatedQr.code === selectedCode ? generatedQr.dataUrl : "";
   const porRecibir = allRoutes.filter((route) => routeBelongsInTray(route, "recibir")).length;
   const porDerivar = allRoutes.filter((route) => routeBelongsInTray(route, "derivar")).length;
-
-  useEffect(() => {
-    let active = true;
-    if (!selectedCode || selectedIsInternal) {
-      return () => { active = false; };
-    }
-    const trackingUrl = `${window.location.origin}/?codigo=${encodeURIComponent(selectedCode)}#seguimiento`;
-    QRCode.toDataURL(trackingUrl, {
-      width: 360,
-      margin: 2,
-      errorCorrectionLevel: "M",
-      color: { dark: "#123f2a", light: "#ffffff" },
-    }).then((value) => { if (active) setGeneratedQr({ code: selectedCode, dataUrl: value }); }).catch(() => undefined);
-    return () => { active = false; };
-  }, [selectedCode, selectedIsInternal]);
 
   const openDetail = useCallback(async (id?: string) => {
     if (!id || submitting) return;
@@ -312,7 +245,7 @@ export function RouteWorkflowPanel({
 
     {detailLoading && <div className="modalBackdrop"><section className="routeModal"><p className="loadingState">Abriendo expediente…</p></section></div>}
     {selected && <div className="modalBackdrop routeDetailBackdrop no-print" role="presentation" onMouseDown={(event) => { if (!submitting && event.target === event.currentTarget) setSelected(null); }}><section ref={detailDialog} className="routeDetail" role="dialog" aria-modal="true" aria-labelledby="route-detail-title">
-      <header className="routeDetailHeader"><div><span className="routeDetailCode">{selected.code}</span><h2 id="route-detail-title">{selected.title}</h2><p>{selected.sender}</p></div><div className="routeDetailHeaderActions"><button className="routePrintButton" onClick={() => window.print()} disabled={!selectedIsInternal && !qrDataUrl}><UiIcon name="document" size={17} />{selectedIsInternal || qrDataUrl ? "Imprimir hoja" : "Preparando QR…"}</button><button disabled={submitting} onClick={() => setSelected(null)} aria-label="Cerrar expediente">×</button></div></header>
+      <header className="routeDetailHeader"><div><span className="routeDetailCode">{selected.code}</span><h2 id="route-detail-title">{selected.title}</h2><p>{selected.sender}</p></div><div className="routeDetailHeaderActions"><button className="routePrintButton" onClick={() => window.print()}><UiIcon name="document" size={17} />Imprimir hoja</button><button disabled={submitting} onClick={() => setSelected(null)} aria-label="Cerrar expediente">×</button></div></header>
       <div className="routeCustodyBar"><span className="routeCustodyIcon"><UiIcon name="route" size={21} /></span><div><small>{state === "derivado" ? "ENVIADA A · PENDIENTE DE RECEPCIÓN" : "EN CUSTODIA DE"}</small><strong>{currentUnit}</strong>{currentReceiver && <span className="routeCurrentReceiver">{state === "derivado" ? "Debe recibir: " : "Recibió: "}{currentReceiver}</span>}</div><span className={"routeCustodyStatus " + selected.tone}>{state === "derivado" ? "Por recibir" : selected.status}</span></div>
       <details className="routeDetailMetadata"><summary>Datos del expediente<UiIcon name="chevron" size={14} /></summary>      <div className="routeSummary"><span className={selected.tone}>{selected.status}</span><div><small>Dirigido a</small><strong>{selected.consignee || "No consignado"}</strong></div><div><small>Plazo</small><strong>{selected.due}</strong></div><div><small>Prioridad</small><strong>{selected.priority || "Normal"}</strong></div><div><small>Registrado</small><strong>{prettyDate(selected.createdAt)}</strong></div></div></details>
       {selected.description && <p className="routeDescription">{selected.description}</p>}
@@ -329,7 +262,7 @@ export function RouteWorkflowPanel({
         </div>
         <aside className="routeActions"><div className="routeActionHeading"><span>SIGUIENTE PASO</span><h3>{allowedActions.length ? actionTitle : "Consulta del expediente"}</h3><p hidden={!allowedActions.length}>{action === "receive" ? "Confirma que tu unidad tiene físicamente la documentación." : action === "derive" ? "Selecciona el destino, quién recibe y la instrucción." : "Registra la actuación realizada sobre el trámite."}</p></div>{allowedActions.length ? <form key={`${selected.id}-${action}`} onSubmit={submitAction}><fieldset disabled={submitting}>{allowedActions.length > 1 && <label>Acción<select value={action} onChange={(event) => setAction(event.target.value)}>{allowedActions.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}</select></label>}{action === "derive" && <RouteDerivationFields key={selected.id} units={selected.units} staff={selected.staff ?? []} currentUnitId={selected.currentUnitId} />}{action === "deadline" && <label>Nueva fecha límite<input name="dueAt" type="date" required /></label>}{action !== "derive" && <label>{action === "receive" ? "Nota de recepción" : "Detalle"}<textarea name="description" rows={3} required={descriptionRequired} minLength={descriptionRequired ? 5 : undefined} placeholder={action === "receive" ? "Estado de la documentación recibida" : "Describe la actuación, instrucción o resultado"} /></label>}{!selectedIsInternal && !["receive", "derive", "deadline", "archive", "reopen"].includes(action) && <label className="inlineCheck"><input type="checkbox" name="public" defaultChecked={action === "close"} /> Mostrar este movimiento al ciudadano</label>}<button className="primaryAction routeSubmitAction" disabled={submitting}>{submitting ? "Guardando…" : action === "receive" ? "Confirmar recepción" : action === "derive" ? "Derivar" : "Guardar"}</button></fieldset></form> : <p className="emptyState">{hasCurrentUnitAccess ? "No hay acciones disponibles para este estado." : "Este expediente ya está en otra unidad. Puedes consultar su historial, pero solamente la unidad actual puede modificarlo."}</p>}<div className="routeContact"><h4>{selectedIsInternal ? "Origen interno" : "Datos del remitente"}</h4><span>{selected.sender}</span>{selected.senderPhone && <span>Teléfono: {selected.senderPhone}</span>}{selected.senderEmail && <span>{selected.senderEmail}</span>}</div></aside>
       </div>
-      <RoutePrintSheet route={selected} qrDataUrl={qrDataUrl} />
+      {createPortal(<RoutePrintSheet route={selected} />, document.body)}
     </section></div>}
   </section>;
 }
