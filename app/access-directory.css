@@ -145,6 +145,11 @@
 .internalShell .accessCreateModal .accessInvitePanel select { min-height: 43px; font-size: 13px; }
 .internalShell .accessCreateModal .roleDescription { font-size: 12px; }
 .internalShell .accessCreateModal .accessPrimary { justify-self: end; font-size: 13px; cursor: pointer; }
+.accessExistingAccount { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px; border: 1px solid #d5e0d7; border-radius: 10px; background: #f4f8f4; font-size: 12px; }
+.accessExistingAccount span { min-width: 0; overflow-wrap: anywhere; }
+.accessExistingAccount button { flex-shrink: 0; padding: 9px 12px; border: 1px solid #c8d8cb; border-radius: 8px; color: #245d37; background: #fff; cursor: pointer; }
+.accessCreateModal button:disabled { opacity: .55; cursor: not-allowed; }
+@media (max-width: 480px) { .accessExistingAccount { align-items: flex-start; flex-direction: column; } }
 
 @media (max-width: 1050px) {
   .internalShell .accessDirectoryColumns { display: none; }

@@ -415,6 +415,9 @@ export function AccessManagement() {
   const [userActionLoading, setUserActionLoading] = useState(false);
   const [userActionMessage, setUserActionMessage] = useState("");
   const [createUserOpen, setCreateUserOpen] = useState(false);
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [existingEmail, setExistingEmail] = useState("");
+  const createUserPending = useRef(false);
   const [directorySearch, setDirectorySearch] = useState("");
   const createUserNameRef = useRef<HTMLInputElement>(null);
 
@@ -422,7 +425,7 @@ export function AccessManagement() {
     if (!createUserOpen) return;
     createUserNameRef.current?.focus();
     function handleEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") setCreateUserOpen(false);
+      if (event.key === "Escape" && !createUserPending.current) setCreateUserOpen(false);
     }
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
@@ -480,8 +483,15 @@ export function AccessManagement() {
 
   async function createManagedUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!access.session) return;
-    const form = new FormData(event.currentTarget);
+    if (!access.session || createUserPending.current) return;
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const email = String(form.get("email") ?? "").trim().toLowerCase();
+    if (users.some((user) => user.email.toLowerCase() === email)) {
+      setExistingEmail(email);
+      setMessage("Este correo ya tiene una cuenta. Puedes actualizar su cargo y permisos desde su ficha.");
+      return;
+    }
     const unit = units.find((item) => item.id === unitId);
     const password = String(form.get("password") ?? "");
     const passwordConfirmation = String(form.get("passwordConfirmation") ?? "");
@@ -498,35 +508,46 @@ export function AccessManagement() {
       return;
     }
     setMessage("");
-    const response = await fetch("/api/access/users", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${access.session.access_token}`,
-      },
-      body: JSON.stringify({
-        email: form.get("email"),
-        fullName: form.get("fullName"),
-        jobTitle: requiresPlantPosition ? selectedPosition?.name : form.get("jobTitle"),
-        password,
-        roleCode,
-        scopeType: requiresUnit ? "municipal_unit" : "global",
-        scopeId: requiresUnit ? unit?.id : null,
-        scopeLabel: requiresUnit ? `${unit?.code} · ${unit?.name}` : null,
-      }),
-    });
-    const result = (await response.json()) as { error?: string; email?: string };
-    if (!response.ok) {
-      setMessage(result.error || "No se pudo crear el acceso.");
-      return;
+    setExistingEmail("");
+    createUserPending.current = true;
+    setCreatingUser(true);
+    try {
+      const response = await fetch("/api/access/users", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${access.session.access_token}`,
+        },
+        body: JSON.stringify({
+          email,
+          fullName: form.get("fullName"),
+          jobTitle: requiresPlantPosition ? selectedPosition?.name : form.get("jobTitle"),
+          password,
+          roleCode,
+          scopeType: requiresUnit ? "municipal_unit" : "global",
+          scopeId: requiresUnit ? unit?.id : null,
+          scopeLabel: requiresUnit ? `${unit?.code} · ${unit?.name}` : null,
+        }),
+      });
+      const result = (await response.json()) as { error?: string; email?: string; code?: string };
+      if (!response.ok) {
+        if (result.code === "USER_ALREADY_EXISTS") setExistingEmail(email);
+        setMessage(result.error || "No se pudo crear el acceso.");
+        return;
+      }
+      setMessage(`Usuario ${result.email} creado y habilitado. Entrega sus credenciales de forma privada.`);
+      formElement.reset();
+      setUnitId("");
+      setPositionCode("");
+      setCreateUserOpen(false);
+      setLoading(true);
+      setRefreshIndex((value) => value + 1);
+    } catch {
+      setMessage("No se pudo confirmar el registro. Revisa el directorio antes de volver a intentarlo.");
+    } finally {
+      createUserPending.current = false;
+      setCreatingUser(false);
     }
-    setMessage(`Usuario ${result.email} creado y habilitado. Entrega sus credenciales de forma privada.`);
-    event.currentTarget.reset();
-    setUnitId("");
-    setPositionCode("");
-    setCreateUserOpen(false);
-    setLoading(true);
-    setRefreshIndex((value) => value + 1);
   }
 
   async function openUserDetails(user: ManagedUser) {
@@ -661,7 +682,7 @@ export function AccessManagement() {
     <div className="accessModule moduleView">
       <section className="accessModuleHero">
         <div className="accessHeroCopy"><span>GESTIÓN DE ACCESOS</span><h2>Directorio institucional</h2><p>Consulta las cuentas del municipio y administra sus funciones y áreas desde un solo lugar.</p></div>
-        <button className="accessCreateButton" type="button" onClick={() => { setMessage(""); setCreateUserOpen(true); }}><UiIcon name="plus" size={18} /> Crear usuario</button>
+        <button className="accessCreateButton" type="button" onClick={() => { setMessage(""); setExistingEmail(""); setCreateUserOpen(true); }}><UiIcon name="plus" size={18} /> Crear usuario</button>
       </section>
       {message && !createUserOpen && <p className="accessMessage" role="status">{message}</p>}
       <section className="panel accessUsersPanel accessDirectoryPanel">
@@ -683,13 +704,13 @@ export function AccessManagement() {
         {!loading && !visibleUsers.length && <p className="accessEmpty">{searchTerm ? "No hay usuarios que coincidan con la búsqueda." : "Aún no hay usuarios asignados en este ámbito."}</p>}
       </section>
 
-      {createUserOpen && <div className="accessUserModalBackdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setCreateUserOpen(false); }}>
+      {createUserOpen && <div className="accessUserModalBackdrop" role="presentation" onMouseDown={(event) => { if (!createUserPending.current && event.target === event.currentTarget) setCreateUserOpen(false); }}>
         <section className="accessUserModal accessCreateModal" role="dialog" aria-modal="true" aria-labelledby="create-user-title">
-          <header><div><span>NUEVO ACCESO</span><h2 id="create-user-title">Crear usuario</h2><p>Define sus credenciales, cargo y permisos institucionales.</p></div><button type="button" onClick={() => setCreateUserOpen(false)} aria-label="Cerrar formulario">×</button></header>
+          <header><div><span>NUEVO ACCESO</span><h2 id="create-user-title">Crear usuario</h2><p>Define sus credenciales, cargo y permisos institucionales.</p></div><button type="button" disabled={creatingUser} onClick={() => setCreateUserOpen(false)} aria-label="Cerrar formulario">×</button></header>
           <section className="accessInvitePanel">
-          <form onSubmit={createManagedUser}>
+          <form onSubmit={createManagedUser} aria-busy={creatingUser}>
             <label>Nombre completo<input ref={createUserNameRef} name="fullName" required minLength={5} /></label>
-            <label>Correo institucional<input name="email" type="email" required /></label>
+            <label>Correo institucional<input name="email" type="email" required onChange={() => { if (existingEmail) { setExistingEmail(""); setMessage(""); } }} onBlur={(event) => { const email = event.target.value.trim().toLowerCase(); if (users.some((user) => user.email.toLowerCase() === email)) { setExistingEmail(email); setMessage("Este correo ya tiene una cuenta. Puedes actualizar su cargo y permisos desde su ficha."); } }} /></label>
             <div className="accessFormGrid"><label>Contraseña inicial<input name="password" type="password" autoComplete="new-password" required minLength={12} maxLength={128} /></label><label>Confirmar contraseña<input name="passwordConfirmation" type="password" autoComplete="new-password" required minLength={12} maxLength={128} /></label></div>
             <label>Tipo de acceso<select value={roleCode} onChange={(event) => { const nextRole = event.target.value; const mayorPosition = nextRole === "sigem_alcalde" ? positions.find((position) => /^alcalde$/i.test(position.name.trim())) : null; setRoleCode(nextRole); setUnitId(""); setPositionCode(mayorPosition?.code ?? ""); }} required>{roles.map((role) => <option key={role.code} value={role.code}>{role.name}</option>)}</select></label>
             {selectedRole && <p className="roleDescription">{selectedRole.description}{selectedRole.requiresMfa ? " · Requiere verificación en dos pasos." : ""}</p>}
@@ -700,7 +721,8 @@ export function AccessManagement() {
             )}
             {requiresUnit && <label>Área o unidad municipal<select value={unitId} onChange={(event) => { setUnitId(event.target.value); if (selectedPosition?.unitId !== event.target.value) setPositionCode(""); }} required><option value="">Seleccionar área…</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label>}
             {message && <p className="accessMessage" role="status">{message}</p>}
-            <button className="accessPrimary" disabled={loading || !roleCode}>Crear usuario y asignar acceso</button>
+            {existingEmail && <div className="accessExistingAccount"><span>{users.find((user) => user.email.toLowerCase() === existingEmail)?.fullName || existingEmail}</span><button type="button" onClick={() => { const existing = users.find((user) => user.email.toLowerCase() === existingEmail); setCreateUserOpen(false); setDirectorySearch(existingEmail); setMessage(""); if (existing && canManagePlatform) void openUserDetails(existing); }}>{canManagePlatform && users.some((user) => user.email.toLowerCase() === existingEmail) ? "Ver cuenta existente" : "Buscar en directorio"}</button></div>}
+            <button className="accessPrimary" disabled={loading || creatingUser || !!existingEmail || !roleCode}>{creatingUser ? "Creando usuario…" : "Crear usuario y asignar acceso"}</button>
           </form>
         </section>
         </section>

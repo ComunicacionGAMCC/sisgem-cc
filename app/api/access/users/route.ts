@@ -58,11 +58,12 @@ export async function POST(request: NextRequest) {
       user_metadata: { full_name: fullName },
     });
     if (createError || !created.user) {
-      const alreadyExists = createError?.message.toLowerCase().includes("already")
+      const alreadyExists = createError?.code === "email_exists" || createError?.code === "user_already_exists"
+        || createError?.message.toLowerCase().includes("already")
         || createError?.message.toLowerCase().includes("registered");
       return NextResponse.json(
-        { error: alreadyExists ? "Ya existe una cuenta con ese correo." : "No se pudo crear la cuenta." },
-        { status: 400 },
+        { error: alreadyExists ? "Este correo ya tiene una cuenta. Busca al usuario en el directorio para actualizar su cargo y permisos." : "No se pudo crear la cuenta.", ...(alreadyExists ? { code: "USER_ALREADY_EXISTS" } : {}) },
+        { status: alreadyExists ? 409 : 400 },
       );
     }
 
