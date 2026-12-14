@@ -1,4 +1,4 @@
-const CACHE = "gamcc-municipio-digital-v4";
+const CACHE = "gamcc-municipio-digital-v5";
 const CORE = ["/", "/manifest.webmanifest", "/marca-cuatro-canadas.png", "/escudo-gamcc.png", "/isotipo-cuatro-canadas.png"];
 
 self.addEventListener("install", (event) => {
@@ -8,21 +8,33 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key)))),
+    caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith("gamcc-municipio-digital-") && key !== CACHE).map((key) => caches.delete(key)))),
   );
   self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/") || event.request.headers.has("Authorization")) return;
+  const navigation = event.request.mode === "navigate";
+  const staticAsset = CORE.includes(url.pathname) || url.pathname.startsWith("/_next/static/");
+  if (!navigation && !staticAsset) return;
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+        if (response.ok && response.type !== "opaque") {
+          const copy = response.clone();
+          event.waitUntil(caches.open(CACHE).then((cache) => cache.put(event.request, copy)).catch(() => undefined));
+        }
         return response;
       })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match("/"))),
+      .catch(async () => {
+        const cached = await caches.match(event.request);
+        if (cached) return cached;
+        if (navigation) return (await caches.match("/")) || Response.error();
+        return Response.error();
+      }),
   );
 });
 

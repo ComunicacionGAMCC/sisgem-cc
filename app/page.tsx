@@ -129,7 +129,7 @@ function HomeContent() {
   }, []);
 
   useEffect(() => {
-    if ("serviceWorker" in navigator) {
+    if ("serviceWorker" in navigator && new URLSearchParams(window.location.search).get("compat") !== "1") {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
     const accessRequested = new URLSearchParams(window.location.search).get("access") === "1";

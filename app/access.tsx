@@ -82,63 +82,121 @@ export function AccessProvider({ children }: { children: ReactNode }) {
   const [context, setContext] = useState<AccessContextData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const sessionRef = useRef<Session | null>(null);
+  const verifiedContext = useRef<AccessContextData | null>(null);
+  const authRevision = useRef(0);
+  const contextRequest = useRef(0);
   const [needsPassword, setNeedsPassword] = useState(() => {
     if (typeof window === "undefined") return false;
     const hashType = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("type");
     return hashType === "invite" || hashType === "recovery";
   });
 
+  const acceptSession = useCallback((nextSession: Session | null) => {
+    sessionRef.current = nextSession;
+    setSession(nextSession);
+    if (!nextSession || verifiedContext.current?.profile.id !== nextSession.user.id) {
+      contextRequest.current += 1;
+      verifiedContext.current = null;
+      setContext(null);
+    }
+  }, []);
+
   const loadContext = useCallback(async (activeSession: Session | null) => {
+    const request = ++contextRequest.current;
+    const isCurrent = () => request === contextRequest.current && activeSession?.access_token === sessionRef.current?.access_token;
+    if (!activeSession || !isCurrent()) return;
     setError("");
-    if (!activeSession) {
-      setContext(null);
-      return;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (!isCurrent()) return;
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 15000);
+      try {
+        const { data, error: contextError, status } = await client.rpc("access_my_context").abortSignal(controller.signal);
+        if (!isCurrent()) return;
+        if (contextError || !data) {
+          const transient = !status || status >= 500 || status === 408 || status === 429;
+          if (transient && attempt < 2) {
+            await new Promise((resolve) => window.setTimeout(resolve, 500 * (attempt + 1)));
+            continue;
+          }
+          // A network failure must not discard an already verified session.
+          // Permission failures still clear the context; every API also authorizes each request.
+          if (!transient || verifiedContext.current?.profile.id !== activeSession.user.id) {
+            verifiedContext.current = null;
+            setContext(null);
+          }
+          setError(transient ? "No se pudieron comprobar los permisos por un problema de conexión. Puedes volver a intentarlo." : contextError?.message ?? "La cuenta aún no tiene un acceso asignado.");
+          return;
+        }
+        const next = data as unknown as AccessContextData;
+        if (next.profile.id !== activeSession.user.id || !next.profile.active) {
+          verifiedContext.current = null;
+          setContext(null);
+          setError("La cuenta no tiene un acceso activo.");
+          return;
+        }
+        verifiedContext.current = next;
+        setContext(next);
+        return;
+      } catch {
+        if (!isCurrent()) return;
+        if (attempt === 2) setError("No se pudo comprobar la conexión. Revisa la fecha y hora del equipo y vuelve a intentarlo.");
+        else await new Promise((resolve) => window.setTimeout(resolve, 500 * (attempt + 1)));
+      } finally {
+        window.clearTimeout(timeout);
+      }
     }
-    const { data, error: contextError } = await client.rpc("access_my_context");
-    if (contextError || !data) {
-      setContext(null);
-      setError(contextError?.message ?? "La cuenta aún no tiene un acceso asignado.");
-      return;
-    }
-    setContext(data as unknown as AccessContextData);
   }, [client]);
 
   useEffect(() => {
-    client.auth.getSession().then(async ({ data }) => {
-      setSession(data.session);
-      await loadContext(data.session);
-      setLoading(false);
-    });
-
-    const { data: subscription } = client.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
+    let active = true;
+    const initialRevision = authRevision.current;
+    const apply = (nextSession: Session | null) => {
+      if (!active) return;
+      const revision = ++authRevision.current;
+      acceptSession(nextSession);
       window.setTimeout(() => {
-        loadContext(nextSession).finally(() => setLoading(false));
+        if (!active || revision !== authRevision.current) return;
+        loadContext(nextSession).finally(() => { if (active && revision === authRevision.current) setLoading(false); });
       }, 0);
+    };
+    const { data: subscription } = client.auth.onAuthStateChange((event, nextSession) => {
+      if (event === "INITIAL_SESSION" && authRevision.current !== initialRevision) return;
+      apply(nextSession);
     });
-    return () => subscription.subscription.unsubscribe();
-  }, [client, loadContext]);
+    client.auth.getSession().then(({ data }) => {
+      if (active && initialRevision === authRevision.current) apply(data.session);
+    }).catch(() => {
+      if (active && initialRevision === authRevision.current) {
+        setError("No se pudo recuperar la sesión. Vuelve a iniciar sesión.");
+        setLoading(false);
+      }
+    });
+    return () => { active = false; contextRequest.current += 1; subscription.subscription.unsubscribe(); };
+  }, [client, loadContext, acceptSession]);
 
   async function signIn(email: string, password: string) {
+    authRevision.current += 1;
     setLoading(true);
     setError("");
-    const { data, error: signInError } = await client.auth.signInWithPassword({
-      email: email.trim().toLowerCase(),
-      password,
-    });
-    if (signInError) {
-      setLoading(false);
-      throw new Error("Correo o contraseña incorrectos.");
-    }
-    setSession(data.session);
-    await loadContext(data.session);
-    setLoading(false);
+    try {
+      const { data, error: signInError } = await client.auth.signInWithPassword({
+        email: email.trim().toLowerCase(),
+        password,
+      });
+      if (signInError) {
+        throw new Error(signInError.status === 400 ? "Correo o contraseña incorrectos." : "No se pudo conectar con el servicio de acceso. Revisa la conexión y la fecha y hora del equipo.");
+      }
+      acceptSession(data.session);
+      await loadContext(data.session);
+    } finally { setLoading(false); }
   }
 
   async function signOut() {
-    await client.auth.signOut();
-    setSession(null);
-    setContext(null);
+    authRevision.current += 1;
+    await client.auth.signOut({ scope: "local" });
+    acceptSession(null);
     setError("");
   }
 
@@ -158,9 +216,14 @@ export function AccessProvider({ children }: { children: ReactNode }) {
   }
 
   async function refreshContext() {
-    const { data } = await client.auth.getSession();
-    setSession(data.session);
-    await loadContext(data.session);
+    setLoading(true);
+    try {
+      const { data } = await client.auth.getSession();
+      acceptSession(data.session);
+      await loadContext(data.session);
+    } catch {
+      setError("No se pudo comprobar la conexión. Vuelve a intentarlo.");
+    } finally { setLoading(false); }
   }
 
   const value: AccessValue = {
@@ -335,8 +398,10 @@ export function AccessGate({ onBack }: { onBack: () => void }) {
   if (!access.context) {
     return (
       <div className="accessGate"><section className="accessCard compact">
-        <span className="accessKicker">CUENTA SIN ASIGNACIÓN</span><h1>Acceso pendiente</h1>
+        <span className="accessKicker">VERIFICACIÓN DE ACCESO</span><h1>No se pudo abrir tu acceso</h1>
         <p>{access.error || "Un administrador debe asignarte un cargo y un área antes de ingresar."}</p>
+        <button className="accessPrimary" onClick={access.refreshContext}>Volver a comprobar</button>
+        <a className="accessLink" href="/compatibilidad.html">Revisar este equipo</a>
         <button className="accessPrimary" onClick={access.signOut}>Cerrar sesión</button>
       </section></div>
     );
