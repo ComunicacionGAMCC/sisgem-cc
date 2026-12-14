@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { UiIcon } from "./ui-icons";
+import { compatibleAccessFetch, needsCompatibleAccess } from "../lib/access-transport";
 
 const supabaseUrl =
   process.env.NEXT_PUBLIC_HEALTH_SUPABASE_URL ??
@@ -71,7 +72,11 @@ function getBrowserClient() {
       persistSession: true,
       flowType: "implicit",
     },
-    global: { headers: { "X-Client-Info": "sigem-access-browser" } },
+    global: {
+      headers: { "X-Client-Info": "sigem-access-browser" },
+      ...(typeof window !== "undefined" && needsCompatibleAccess(navigator.userAgent, window.location.search)
+        ? { fetch: compatibleAccessFetch(supabaseUrl, window.location.origin, window.fetch.bind(window)) } : {}),
+    },
   });
   return sharedBrowserClient;
 }
@@ -103,50 +108,55 @@ export function AccessProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loadContext = useCallback(async (activeSession: Session | null) => {
+    if (!activeSession) { if (!sessionRef.current) setLoading(false); return; }
+    if (activeSession.access_token !== sessionRef.current?.access_token) return;
     const request = ++contextRequest.current;
     const isCurrent = () => request === contextRequest.current && activeSession?.access_token === sessionRef.current?.access_token;
-    if (!activeSession || !isCurrent()) return;
+    if (!isCurrent()) return;
+    if (verifiedContext.current?.profile.id !== activeSession.user.id) setLoading(true);
     setError("");
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (!isCurrent()) return;
-      const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 15000);
-      try {
-        const { data, error: contextError, status } = await client.rpc("access_my_context").abortSignal(controller.signal);
+    try {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
         if (!isCurrent()) return;
-        if (contextError || !data) {
-          const transient = !status || status >= 500 || status === 408 || status === 429;
-          if (transient && attempt < 2) {
-            await new Promise((resolve) => window.setTimeout(resolve, 500 * (attempt + 1)));
-            continue;
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), 15000);
+        try {
+          const { data, error: contextError, status } = await client.rpc("access_my_context").abortSignal(controller.signal);
+          if (!isCurrent()) return;
+          if (contextError || !data) {
+            const transient = !status || status >= 500 || status === 408 || status === 429;
+            if (transient && attempt < 2) {
+              await new Promise((resolve) => window.setTimeout(resolve, 500 * (attempt + 1)));
+              continue;
+            }
+            // A network failure must not discard an already verified session.
+            // Permission failures still clear the context; every API also authorizes each request.
+            if (!transient || verifiedContext.current?.profile.id !== activeSession.user.id) {
+              verifiedContext.current = null;
+              setContext(null);
+            }
+            setError(transient ? "No se pudieron comprobar los permisos por un problema de conexión. Puedes volver a intentarlo." : contextError?.message ?? "La cuenta aún no tiene un acceso asignado.");
+            return;
           }
-          // A network failure must not discard an already verified session.
-          // Permission failures still clear the context; every API also authorizes each request.
-          if (!transient || verifiedContext.current?.profile.id !== activeSession.user.id) {
+          const next = data as unknown as AccessContextData;
+          if (next.profile.id !== activeSession.user.id || !next.profile.active) {
             verifiedContext.current = null;
             setContext(null);
+            setError("La cuenta no tiene un acceso activo.");
+            return;
           }
-          setError(transient ? "No se pudieron comprobar los permisos por un problema de conexión. Puedes volver a intentarlo." : contextError?.message ?? "La cuenta aún no tiene un acceso asignado.");
+          verifiedContext.current = next;
+          setContext(next);
           return;
+        } catch {
+          if (!isCurrent()) return;
+          if (attempt === 2) setError("No se pudo comprobar la conexión. Revisa la fecha y hora del equipo y vuelve a intentarlo.");
+          else await new Promise((resolve) => window.setTimeout(resolve, 500 * (attempt + 1)));
+        } finally {
+          window.clearTimeout(timeout);
         }
-        const next = data as unknown as AccessContextData;
-        if (next.profile.id !== activeSession.user.id || !next.profile.active) {
-          verifiedContext.current = null;
-          setContext(null);
-          setError("La cuenta no tiene un acceso activo.");
-          return;
-        }
-        verifiedContext.current = next;
-        setContext(next);
-        return;
-      } catch {
-        if (!isCurrent()) return;
-        if (attempt === 2) setError("No se pudo comprobar la conexión. Revisa la fecha y hora del equipo y vuelve a intentarlo.");
-        else await new Promise((resolve) => window.setTimeout(resolve, 500 * (attempt + 1)));
-      } finally {
-        window.clearTimeout(timeout);
       }
-    }
+    } finally { if (isCurrent()) setLoading(false); }
   }, [client]);
 
   useEffect(() => {
@@ -158,7 +168,7 @@ export function AccessProvider({ children }: { children: ReactNode }) {
       acceptSession(nextSession);
       window.setTimeout(() => {
         if (!active || revision !== authRevision.current) return;
-        loadContext(nextSession).finally(() => { if (active && revision === authRevision.current) setLoading(false); });
+        void loadContext(nextSession);
       }, 0);
     };
     const { data: subscription } = client.auth.onAuthStateChange((event, nextSession) => {
@@ -190,7 +200,7 @@ export function AccessProvider({ children }: { children: ReactNode }) {
       }
       acceptSession(data.session);
       await loadContext(data.session);
-    } finally { setLoading(false); }
+    } finally { if (!sessionRef.current) setLoading(false); }
   }
 
   async function signOut() {
@@ -217,13 +227,17 @@ export function AccessProvider({ children }: { children: ReactNode }) {
 
   async function refreshContext() {
     setLoading(true);
+    const request = contextRequest.current;
     try {
       const { data } = await client.auth.getSession();
       acceptSession(data.session);
       await loadContext(data.session);
     } catch {
-      setError("No se pudo comprobar la conexión. Vuelve a intentarlo.");
-    } finally { setLoading(false); }
+      if (request === contextRequest.current) {
+        setError("No se pudo comprobar la conexión. Vuelve a intentarlo.");
+        setLoading(false);
+      }
+    } finally { if (!sessionRef.current) setLoading(false); }
   }
 
   const value: AccessValue = {
@@ -371,7 +385,7 @@ export function AccessGate({ onBack }: { onBack: () => void }) {
           <form className="accessForm" onSubmit={submitLogin}>
             <label>Correo institucional<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" required /></label>
             <label>Contraseña<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required minLength={8} /></label>
-            {message && <p className="accessMessage" role="status">{message}</p>}
+            {message && <><p className="accessMessage" role="status">{message}</p><button className="accessLink" type="button" onClick={() => window.location.assign("/?access=1&compat=1")}>Probar acceso compatible</button></>}
             <button className="accessPrimary" type="submit" disabled={submitting}>{submitting ? "Ingresando…" : "Ingresar de forma segura"}</button>
             <button className="accessLink" type="button" onClick={resetPassword} disabled={submitting}>Olvidé mi contraseña</button>
           </form>
