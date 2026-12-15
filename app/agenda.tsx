@@ -11,6 +11,7 @@ import {
 } from "../lib/municipal-date";
 import { useAccess } from "./access";
 import { UiIcon } from "./ui-icons";
+import { isInstitutionalDirector } from "../lib/agenda-access";
 
 type AgendaAccessContext = {
   profile: {
@@ -63,6 +64,7 @@ const statusLabels: Record<AgendaActivityStatus, string> = {
 
 export function canAccessCabinetAgenda(context: AgendaAccessContext | null | undefined) {
   if (!context) return false;
+  if (isInstitutionalDirector(context)) return true;
   if (
     context.permissions.includes("sigem.agenda.read")
     || context.permissions.includes("sigem.agenda.manage")

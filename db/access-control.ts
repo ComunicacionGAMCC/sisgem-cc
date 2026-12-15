@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { NextRequest } from "next/server";
+import { isInstitutionalDirector } from "../lib/agenda-access";
 
 export const HEALTH_SUPABASE_URL =
   process.env.NEXT_PUBLIC_HEALTH_SUPABASE_URL ??
@@ -100,6 +101,7 @@ export function scopedMunicipalUnitIds(context: AccessContext) {
 }
 
 export function hasCabinetAgendaAccess(context: AccessContext) {
+  if (isInstitutionalDirector(context)) return true;
   if (
     context.permissions.includes("sigem.agenda.read")
     || context.permissions.includes("sigem.agenda.manage")
